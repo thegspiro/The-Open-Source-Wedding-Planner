@@ -138,6 +138,20 @@ class Task(db.Model):
 
     depends_on = db.relationship('Task', remote_side='Task.id', backref='dependent_tasks')
 
+    @property
+    def owned_depends_on(self):
+        """The task this one depends on, only if it belongs to the same wedding.
+
+        SQLite foreign-key checks are off, so a stale depends_on_id can survive
+        its target and later match a task SQLite created for another wedding.
+        Templates use this instead of ``depends_on`` so such a link is never
+        rendered.
+        """
+        target = self.depends_on
+        if target is None or target.wedding_id != self.wedding_id:
+            return None
+        return target
+
 # ============================================
 # CEREMONY MODULE
 # ============================================
