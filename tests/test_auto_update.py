@@ -52,6 +52,8 @@ pytestmark = pytest.mark.skipif(
 #   STUB_MIGRATE_RC       exit status of `flask db upgrade`
 #   STUB_MIGRATE_SLEEP    seconds the migration takes
 #   STUB_BUILD_SLEEP      seconds the first build takes
+#   STUB_BLOCK_STATE_ON_PROBE  make the state file unwritable when the new
+#                         configuration is probed (before the stop)
 #   STUB_STOP_FAIL_FROM   the first `compose stop` (1-based) that fails
 #   STUB_STUCK_RUNNING    report the container running even after a stop
 #   STUB_NOT_RUNNING      report no running container at all
@@ -110,6 +112,7 @@ case "$2" in
     run)
         case "$*" in
             *"--entrypoint sh"*)
+                if [ -n "${STUB_BLOCK_STATE_ON_PROBE:-}" ]; then mkdir .auto-update.state.tmp; fi
                 printf '%s' "${STUB_NEW_DATABASE_URL-${STUB_DATABASE_URL:-}}"
                 exit 0 ;;
             *"--entrypoint python"*)
@@ -141,6 +144,7 @@ STUB_VARS = (
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
     "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
     "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC", "STUB_JOURNAL_MODE", "STUB_BUILD_SLEEP",
+    "STUB_BLOCK_STATE_ON_PROBE",
 )
 
 
@@ -534,6 +538,45 @@ class TestRollback:
         assert not _ran(deployment.docker_calls(), "compose build")
         assert not deployment.state_file.exists()
         assert not deployment.failed_file.exists()
+
+    def test_state_write_failing_before_the_build_is_retried(self, deployment):
+        """A full disk is the server's problem, not the release's."""
+        real_git = shutil.which("git")
+        fake_git = deployment.bin_path / "git"
+        fake_git.write_text(
+            "#!/bin/sh\n"
+            f'"{real_git}" "$@"; rc=$?\n'
+            '[ "$1" = merge ] && mkdir .auto-update.state.tmp\n'
+            'exit "$rc"\n'
+        )
+        fake_git.chmod(0o755)
+        new = deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "new image is being built" in result.stdout
+        assert not deployment.failed_file.exists()
+        assert "Building the new image." not in result.stdout
+
+        fake_git.unlink()
+        (deployment.path / ".auto-update.state.tmp").rmdir()
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    def test_state_write_failing_before_the_stop_is_retried(self, deployment, monkeypatch):
+        monkeypatch.setenv("STUB_BLOCK_STATE_ON_PROBE", "1")
+        new = deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "app is being stopped" in result.stdout
+        assert not deployment.failed_file.exists()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+        monkeypatch.delenv("STUB_BLOCK_STATE_ON_PROBE")
+        (deployment.path / ".auto-update.state.tmp").rmdir()
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
 
     def test_build_failure_keeps_old_version_running(self, deployment, monkeypatch):
         before = deployment.head()

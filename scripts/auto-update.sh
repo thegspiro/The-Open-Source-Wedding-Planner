@@ -722,7 +722,7 @@ fi
 BUILD_STARTED=1
 if ! write_state; then
     BUILD_STARTED=0
-    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the new image is being built, so it was not."
+    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the new image is being built, so it was not." retry
 fi
 log INFO "Building the new image."
 if ! run_logged compose build "$SERVICE"; then
@@ -740,7 +740,7 @@ fi
 PHASE=stopping
 if ! write_state; then
     PHASE=before_stop
-    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the app is being stopped, so it was not."
+    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the app is being stopped, so it was not." retry
 fi
 log INFO "Stopping the app."
 if ! run_logged compose stop "$SERVICE" || app_is_running; then
