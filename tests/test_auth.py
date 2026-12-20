@@ -11,6 +11,16 @@ class TestRegister:
         resp = client.get('/register')
         assert resp.status_code == 200
 
+    def test_register_form_states_server_password_rule(self, client):
+        """The form's hint and minlength must match validate_password_strength."""
+        resp = client.get('/register')
+        assert resp.status_code == 200
+        assert b'minlength="6"' not in resp.data
+        assert b'At least 6 characters' not in resp.data
+        assert resp.data.count(b'minlength="10"') == 2
+        assert (b'At least 10 characters, with an uppercase letter, '
+                b'a lowercase letter, and a number.') in resp.data
+
     def test_register_valid_data_creates_user(self, client):
         resp = client.post('/register', data={
             'name': 'New User',

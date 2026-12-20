@@ -12,18 +12,18 @@ Common issues, edge cases, and their solutions.
 
 **Cause:** SQLAlchemy's `db.create_all()` creates new tables but does **not** add columns to existing tables. If a model gains a new field (e.g., `social_groups` on Guest, `table_role` on SeatingTable), existing databases won't have the column.
 
-**Fix (recommended):** Run Flask-Migrate to apply pending schema changes:
+**Fix (recommended):** Apply the pending migrations with the app stopped, as described in [INSTALL.md → Updating](INSTALL.md#updating):
 
 ```bash
 # Option A: Apply migrations (preserves all data)
-flask db upgrade
+docker-compose stop
+./scripts/backup.sh
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer python scripts/baseline_migrations.py
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer flask db upgrade
+docker-compose up -d
 ```
 
-If you are running in Docker, execute the command inside the container:
-
-```bash
-docker exec -it wedding-organizer flask db upgrade
-```
+Without Docker, run the same two commands directly: `SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 python scripts/baseline_migrations.py`, then `SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 flask db upgrade`.
 
 ```bash
 # Option B: Delete and recreate (loses all data)
@@ -32,6 +32,23 @@ docker-compose restart
 ```
 
 > **Legacy note:** Before Flask-Migrate was available, missing columns had to be added with manual `ALTER TABLE` statements. This is no longer necessary -- `flask db upgrade` handles schema changes automatically.
+
+### `table ... already exists` when running `flask db upgrade`
+
+**Symptom:** `flask db upgrade` fails on the first migration with `OperationalError: table traditional_element already exists` (or another table name).
+
+**Cause:** The database was set up by the app's startup (`db.create_all()`), which creates tables but records no migration history. Alembic therefore thinks no migration has run and tries to create everything again.
+
+**Fix:** Stop the app, back up the database, and record the matching revision with the baseline tool, then upgrade:
+
+```bash
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer python scripts/baseline_migrations.py
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer flask db upgrade
+```
+
+Add `--dry-run` to the first command to see what it would record without recording it. If it reports "No revision could be proven safe", it changed nothing; see [INSTALL.md → Updating](INSTALL.md#updating).
+
+Do not run `flask db stamp head` by hand. If the database is missing columns that later migrations add, stamping it as fully migrated hides them for good, and the app fails later with `no such column`.
 
 ### Database locked errors
 

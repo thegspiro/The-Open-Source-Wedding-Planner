@@ -120,3 +120,45 @@ def test_due_tasks_are_emailed_and_marked(app, database, one_iteration,
         assert Task.query.get(due_id).reminder_sent is True, (
             "the task was not marked, so it will be emailed again every hour"
         )
+
+
+class TestSkipReminderThread:
+    """SKIP_REMINDER_THREAD=1 keeps maintenance imports from processing reminders.
+
+    Importing the app starts the thread, and the thread processes due reminders
+    immediately. `flask db upgrade` and scripts/baseline_migrations.py import
+    the app without serving it, so they set the flag.
+    """
+
+    PROBE = (
+        "import threading, app; "
+        "print(sum(1 for t in threading.enumerate() "
+        "if getattr(getattr(t, '_target', None), '__name__', '') == 'check_reminders'))"
+    )
+
+    def _reminder_threads(self, tmp_path, **env_extra):
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        env = dict(os.environ)
+        env.update({
+            "DATABASE_URL": f"sqlite:///{tmp_path / 'probe.db'}",
+            "SECRET_KEY": "reminder-probe",
+        })
+        env.pop("SKIP_REMINDER_THREAD", None)
+        env.update(env_extra)
+        result = subprocess.run(
+            [sys.executable, "-c", self.PROBE],
+            cwd=Path(__file__).resolve().parent.parent,
+            env=env, capture_output=True, text=True, timeout=120,
+        )
+        assert result.returncode == 0, result.stderr
+        return int(result.stdout.strip().splitlines()[-1])
+
+    def test_import_starts_the_thread_by_default(self, tmp_path):
+        assert self._reminder_threads(tmp_path) == 1
+
+    def test_flag_prevents_the_thread(self, tmp_path):
+        assert self._reminder_threads(tmp_path, SKIP_REMINDER_THREAD="1") == 0

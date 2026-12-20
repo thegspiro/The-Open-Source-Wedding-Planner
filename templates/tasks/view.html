@@ -83,7 +83,7 @@
             <div class="task-footer">
                 <span>Due: {{ task.due_date.strftime('%b %d, %Y') }}</span>
                 {% if task.category %}<span class="category-badge">{{ task.category }}</span>{% endif %}
-                {% if task.depends_on %}<span style="color: var(--color-text-muted);">Depends on: {{ task.depends_on.title }}</span>{% endif %}
+                {% if task.owned_depends_on %}<span style="color: var(--color-text-muted);">Depends on: {{ task.owned_depends_on.title }}</span>{% endif %}
             </div>
         </div>
         {% endif %}

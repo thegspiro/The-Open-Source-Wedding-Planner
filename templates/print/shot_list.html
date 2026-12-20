@@ -142,6 +142,14 @@
             font-size: 11px;
         }
 
+        .shot-reference {
+            font-size: 10px;
+            color: #777;
+            margin-top: 3px;
+            overflow-wrap: anywhere;
+            word-break: break-all;
+        }
+
         .checkbox-cell {
             text-align: center;
             width: 60px;
@@ -251,11 +259,14 @@
         'ceremony': 'Ceremony',
         'portraits': 'Portraits',
         'reception': 'Reception',
-        'detail': 'Detail Shots'
+        'detail': 'Detail Shots',
+        'other': 'Other'
     } %}
+    {# Shots with no category or one outside the list above (imports can store either) go under "Other" so none are hidden. #}
+    {% set other_shots = shots|rejectattr('category', 'in', categories)|list %}
 
-    {% for category in categories %}
-    {% set category_shots = shots|selectattr('category', 'equalto', category)|list %}
+    {% for category in categories + ['other'] %}
+    {% set category_shots = other_shots if category == 'other' else shots|selectattr('category', 'equalto', category)|list %}
     {% if category_shots %}
     <div class="category-section">
         <h2>{{ category_labels[category] }}</h2>
@@ -272,7 +283,12 @@
             <tbody>
                 {% for shot in category_shots %}
                 <tr>
-                    <td>{{ shot.description }}</td>
+                    <td>
+                        {{ shot.description }}
+                        {% for idea in shot_refs.get(shot.id, []) %}
+                        <div class="shot-reference">Reference: {{ idea.title }} &mdash; {{ idea.link_url or idea.image_url }}</div>
+                        {% endfor %}
+                    </td>
                     <td>{{ shot.people or '' }}</td>
                     <td>
                         {% if shot.priority == 'must_have' %}
