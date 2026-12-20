@@ -248,7 +248,7 @@ For a Docker Compose deployment from a git clone, `scripts/auto-update.sh` can d
 
 1. Checks GitHub for new commits on `main`, and exits if there are none.
 2. Pulls the new code and builds the new image while the current version keeps running.
-3. Stops the app and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db` (readable only by the user running the script).
+3. Stops the app, has SQLite roll back anything a crash left unfinished (a hot `-journal`), and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db` (readable only by the user running the script).
 4. Runs `scripts/baseline_migrations.py`, then `flask db upgrade`, before the new version starts.
 5. Starts the new version and waits for its health check to pass.
 
@@ -274,7 +274,6 @@ Every run is logged to `logs/auto-update.log`. The script **skips** the update a
 - the app is not running, or its database cannot be located as described above,
 - the new version would open a different database than the running app (for example `DATABASE_URL` in `.env` was changed but the app not yet restarted; restart it first),
 - a previous run is still in progress,
-- SQLite left uncommitted changes (a `-journal` or `-wal` file) beside the database after a crash; the previous version is restarted, which lets SQLite finish them, and the next run tries again,
 - or updating to the same commit already failed once (see below).
 
 Exit status `0` means up to date, updated, or skipped because the app was stopped. `1` means the update was refused or rolled back, and the previous version is running. `2` means the rollback itself failed, or the script found something it could not safely resolve, and the app needs attention.

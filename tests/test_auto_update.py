@@ -14,6 +14,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -39,6 +40,9 @@ pytestmark = pytest.mark.skipif(
 #                         /app/instance (default: the clone's instance/)
 #   STUB_BLOCK_STATE_ON_STOP  make the state file unwritable at the first stop
 #   STUB_LEAVE_JOURNAL    the migration leaves a SQLite "-journal" behind
+#   STUB_SETTLE_RC        exit status of the SQLite settle step; on success
+#                         it removes a non-empty "-journal" (a hot journal is
+#                         rolled back) and leaves an empty one (inactive)
 #   STUB_DB_FILE          the file a migration modifies, relative to the clone
 #   STUB_BUILD_RC         exit status of every `compose build`
 #   STUB_BUILD_FAIL_AFTER builds that succeed before builds start failing
@@ -92,8 +96,13 @@ case "$2" in
     up) rm -f "$STUB_STATE/stopped" ;;
     run)
         case "$*" in
-            *--entrypoint*)
+            *"--entrypoint sh"*)
                 printf '%s' "${STUB_NEW_DATABASE_URL-${STUB_DATABASE_URL:-}}"
+                exit 0 ;;
+            *"--entrypoint python"*)
+                [ "${STUB_SETTLE_RC:-0}" -eq 0 ] || exit "$STUB_SETTLE_RC"
+                j="${STUB_DB_FILE:-instance/wedding_organizer.db}-journal"
+                if [ -s "$j" ]; then rm -f "$j"; fi
                 exit 0 ;;
             *baseline_migrations.py*) exit "${STUB_BASELINE_RC:-0}" ;;
         esac
@@ -112,7 +121,7 @@ STUB_VARS = (
     "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
     "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
-    "STUB_LEAVE_JOURNAL",
+    "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC",
 )
 
 
@@ -218,19 +227,22 @@ def _ran(calls, fragment):
 
 
 PROBE = "probe the new configuration's database"
+SETTLE = "let SQLite settle the database"
 
 
 def _lifecycle(calls):
     """The build/stop/run/up calls, without the polling around them."""
     steps = [c for c in calls if c.split()[:2] in (
         ["compose", "build"], ["compose", "stop"], ["compose", "run"], ["compose", "up"])]
-    return [PROBE if "--entrypoint" in c else c for c in steps]
+    return [PROBE if "--entrypoint sh" in c else SETTLE if "--entrypoint python" in c else c
+            for c in steps]
 
 
 UPDATE_STEPS = [
     "compose build wedding-organizer",
     PROBE,
     "compose stop wedding-organizer",
+    SETTLE,
     BASELINE_CALL,
     UPGRADE_CALL,
 ]
@@ -456,28 +468,68 @@ class TestRollback:
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert not Path(f"{deployment.db}-journal").exists()
         failed = deployment.backups("failed_update")[0]
-        assert Path(f"{failed}-journal").read_bytes() == b"hot journal"
+        moved = Path(f"{failed}-journal")
+        assert moved.read_bytes() == b"hot journal"
+        assert stat.S_IMODE(moved.stat().st_mode) == 0o600
 
-    def test_leftover_journal_blocks_backup_and_is_retried(self, deployment):
-        """A database with a hot journal is not complete on its own: do not copy it."""
-        before = deployment.head()
+    def test_hot_journal_is_settled_by_sqlite_before_backup(self, deployment):
+        """A hot journal left by a crash is rolled back by SQLite, then backed up."""
         journal = Path(f"{deployment.db}-journal")
         journal.write_bytes(b"from a crash")
         new = deployment.push_commit()
         result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+        assert not journal.exists()
+        calls = _lifecycle(deployment.docker_calls())
+        assert calls.index(SETTLE) < calls.index(BASELINE_CALL)
+        assert _ran(deployment.docker_calls(), "/app/instance/wedding_organizer.db")
+
+    def test_inactive_journal_does_not_block_updates(self, deployment):
+        """SQLite ignores an inactive journal; so must the updater."""
+        journal = Path(f"{deployment.db}-journal")
+        journal.write_bytes(b"")
+        new = deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    def test_settle_failure_is_retried_and_marks_nothing_failed(self, deployment, monkeypatch):
+        before = deployment.head()
+        monkeypatch.setenv("STUB_SETTLE_RC", "1")
+        new = deployment.push_commit()
+        result = deployment.run()
         assert result.returncode == 1, result.stdout + result.stderr
-        assert "uncommitted changes" in result.stdout
+        assert "could not settle" in result.stdout
         calls = deployment.docker_calls()
         assert not _ran(calls, BASELINE_CALL)
         assert not _ran(calls, UPGRADE_CALL)
         assert deployment.backups("pre_update") == []
         assert deployment.head() == before
-        assert journal.read_bytes() == b"from a crash"
         assert not deployment.failed_file.exists()
 
-        journal.unlink()  # what SQLite does when the restarted app opens it
+        monkeypatch.delenv("STUB_SETTLE_RC")
         again = deployment.run()
         assert again.returncode == 0, again.stdout + again.stderr
+        assert deployment.head() == new
+
+    def test_retry_survives_an_unfinished_rollback(self, deployment, monkeypatch):
+        """If restarting after a retryable refusal fails, recovery keeps it retryable."""
+        monkeypatch.setenv("STUB_SETTLE_RC", "1")
+        monkeypatch.setenv("STUB_HEALTH", "unhealthy")
+        new = deployment.push_commit()
+        assert deployment.run().returncode == 2
+        assert "RETRY=retry" in deployment.state_file.read_text()
+
+        monkeypatch.delenv("STUB_SETTLE_RC")
+        monkeypatch.delenv("STUB_HEALTH")
+        recovered = deployment.run()
+        assert recovered.returncode == 1, recovered.stdout + recovered.stderr
+        assert not deployment.failed_file.exists()
+        assert not deployment.state_file.exists()
+
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
         assert deployment.head() == new
 
     def test_retried_rollback_does_not_restore_again(self, deployment, monkeypatch):
@@ -748,21 +800,42 @@ class TestLocking:
         assert not lock.exists()
         assert not (deployment.path / ".auto-update.lock.d.reclaim").exists()
 
-    def test_stale_lock_being_reclaimed_by_another_run_blocks(self, deployment, monkeypatch):
-        """Two runs that see the same dead PID must not both take the lock."""
-        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
-        deployment.push_commit()
+    @staticmethod
+    def _stale_lock(deployment):
         lock = deployment.path / ".auto-update.lock.d"
         lock.mkdir()
         dead = subprocess.Popen(["true"])
         dead.wait()
         (lock / "pid").write_text(str(dead.pid))
-        (deployment.path / ".auto-update.lock.d.reclaim").mkdir()
+        return lock, dead.pid
+
+    def test_stale_lock_being_reclaimed_by_another_run_blocks(self, deployment, monkeypatch):
+        """Two runs that see the same dead PID must not both take the lock."""
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        deployment.push_commit()
+        lock, dead_pid = self._stale_lock(deployment)
+        reclaim = deployment.path / ".auto-update.lock.d.reclaim"
+        reclaim.mkdir()
+        (reclaim / "pid").write_text(str(os.getpid()))
         result = deployment.run()
         assert result.returncode == 1
         assert "clearing a stale lock" in result.stdout
-        assert (lock / "pid").read_text() == str(dead.pid)
+        assert (lock / "pid").read_text() == str(dead_pid)
         assert not _ran(deployment.docker_calls(), "compose build")
+
+    def test_reclaim_lock_left_by_a_killed_run_is_cleared(self, deployment, monkeypatch):
+        """A reclaimer killed mid-reclaim must not block every later run."""
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        new = deployment.push_commit()
+        lock, dead_pid = self._stale_lock(deployment)
+        reclaim = deployment.path / ".auto-update.lock.d.reclaim"
+        reclaim.mkdir()
+        (reclaim / "pid").write_text(str(dead_pid))
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+        assert not reclaim.exists()
+        assert not lock.exists()
 
 
 def test_default_database_url_matches_app():
@@ -772,3 +845,57 @@ def test_default_database_url_matches_app():
     assert "os.environ.get('DATABASE_URL', 'sqlite:///wedding_organizer.db')" in app_source
     assert "DEFAULT_DATABASE_URL='sqlite:///wedding_organizer.db'" in script_source
     assert "WORKDIR /app\n" in (ROOT / "Dockerfile").read_text()
+
+
+def _settle_code():
+    text = SCRIPT.read_text()
+    start = text.index("SETTLE_PY='") + len("SETTLE_PY='")
+    return text[start:text.index("'\n", start)]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork to leave a hot journal")
+def test_settle_code_rolls_back_a_real_hot_journal(tmp_path):
+    """The script's SQLite step, run on a real crash, restores the committed data."""
+    import sqlite3
+
+    db = tmp_path / "w.db"
+    conn = sqlite3.connect(db)
+    conn.execute("create table t(x)")
+    conn.executemany("insert into t values (?)", [("committed",)] * 2000)
+    conn.commit()
+    conn.close()
+    pid = os.fork()
+    if pid == 0:  # a writer that dies mid-transaction, leaving a hot journal
+        crashed = sqlite3.connect(db, isolation_level=None)
+        crashed.execute("pragma cache_size=1")
+        crashed.execute("begin")
+        crashed.execute("update t set x='uncommitted'")
+        os._exit(0)
+    os.waitpid(pid, 0)
+    journal = Path(f"{db}-journal")
+    assert journal.stat().st_size > 0
+    raw_copy = tmp_path / "raw.db"
+    shutil.copy(db, raw_copy)
+
+    subprocess.run([sys.executable, "-c", _settle_code(), str(db)], check=True)
+
+    assert not journal.exists()
+    rows = sqlite3.connect(db).execute("select x, count(*) from t group by x").fetchall()
+    assert rows == [("committed", 2000)]
+    # Without the step, a copy of the file alone is not the committed data.
+    raw = sqlite3.connect(raw_copy).execute("select x, count(*) from t group by x").fetchall()
+    assert raw != [("committed", 2000)]
+
+
+def test_settle_code_leaves_an_inactive_journal_harmless(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "w.db"
+    conn = sqlite3.connect(db)
+    conn.execute("create table t(x)")
+    conn.execute("insert into t values ('a')")
+    conn.commit()
+    conn.close()
+    Path(f"{db}-journal").write_bytes(b"")
+    subprocess.run([sys.executable, "-c", _settle_code(), str(db)], check=True)
+    assert sqlite3.connect(db).execute("select x from t").fetchall() == [("a",)]

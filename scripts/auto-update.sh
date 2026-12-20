@@ -64,6 +64,8 @@ STATE_FILE=.auto-update.state
 FAILED_FILE=.auto-update.failed
 
 LOCK_DIR_HELD=0
+RECLAIM_HELD=0
+RETRY=''
 UPDATING=0
 ROLLING_BACK=0
 OLD_REV=''
@@ -101,6 +103,11 @@ is_whole_number() {
 # the directory without a PID file knows another run is still starting.
 
 release_lock() {
+    if [ "$RECLAIM_HELD" -eq 1 ]; then
+        rm -f "$LOCK_DIR.reclaim/pid"
+        rmdir "$LOCK_DIR.reclaim" 2>/dev/null
+        RECLAIM_HELD=0
+    fi
     if [ "$LOCK_DIR_HELD" -eq 1 ]; then
         rm -f "$LOCK_DIR/pid"
         rmdir "$LOCK_DIR" 2>/dev/null
@@ -139,25 +146,46 @@ acquire_lock() {
     fi
     # Only one run may clear a stale lock. Without this, two runs that both
     # saw the dead PID could each remove the lock the other just took.
-    if ! mkdir "$LOCK_DIR.reclaim" 2>/dev/null; then
-        log ERROR "Another update is clearing a stale lock. If no update is running, remove $REPO_DIR/$LOCK_DIR.reclaim and $REPO_DIR/$LOCK_DIR."
-        return 1
-    fi
+    take_reclaim_lock || return 1
     # Re-check under the reclaim lock: the owner may have changed meanwhile.
     if [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" != "$other_pid" ]; then
-        rmdir "$LOCK_DIR.reclaim"
+        release_lock
         log ERROR "Another update took the lock. Not starting a second one."
         return 1
     fi
     log WARN "Removing a stale lock left by PID $other_pid, which is no longer running."
     rm -f "$LOCK_DIR/pid"
     rmdir "$LOCK_DIR" 2>/dev/null
-    take_lock_dir
-    rc=$?
-    rmdir "$LOCK_DIR.reclaim"
-    [ "$rc" -eq 0 ] && return 0
+    if take_lock_dir; then
+        rm -f "$LOCK_DIR.reclaim/pid"
+        rmdir "$LOCK_DIR.reclaim" 2>/dev/null
+        RECLAIM_HELD=0
+        return 0
+    fi
+    release_lock
     log ERROR "Could not take the lock $REPO_DIR/$LOCK_DIR."
     return 1
+}
+
+# The reclaim lock records its owner the same way, so one left by a run that
+# was killed while reclaiming is itself recognised as stale and cleared.
+take_reclaim_lock() {
+    if ! mkdir "$LOCK_DIR.reclaim" 2>/dev/null; then
+        reclaimer=$(cat "$LOCK_DIR.reclaim/pid" 2>/dev/null || true)
+        if [ -z "$reclaimer" ] || ! is_whole_number "$reclaimer" || kill -0 "$reclaimer" 2>/dev/null; then
+            log ERROR "Another update is clearing a stale lock. If no update is running, remove $REPO_DIR/$LOCK_DIR.reclaim and $REPO_DIR/$LOCK_DIR."
+            return 1
+        fi
+        log WARN "Removing a stale reclaim lock left by PID $reclaimer, which is no longer running."
+        rm -f "$LOCK_DIR.reclaim/pid"
+        rmdir "$LOCK_DIR.reclaim" 2>/dev/null
+        if ! mkdir "$LOCK_DIR.reclaim" 2>/dev/null; then
+            log ERROR "Another update is clearing a stale lock. Not starting a second one."
+            return 1
+        fi
+    fi
+    RECLAIM_HELD=1
+    echo "$$" >"$LOCK_DIR.reclaim/pid.tmp" && mv -f "$LOCK_DIR.reclaim/pid.tmp" "$LOCK_DIR.reclaim/pid"
 }
 
 finish() {
@@ -262,6 +290,7 @@ MOUNTS
         log ERROR "The database $container_path is not on a mounted volume, so it cannot be backed up from the host. Not updating."
         return 1
     fi
+    RESOLVED_CONTAINER_PATH=$container_path
     RESOLVED_DB="$best_src${container_path#"$best_dest"}"
     if [ ! -f "$RESOLVED_DB" ]; then
         log ERROR "The app's database should be at $RESOLVED_DB on this host, but no file is there. Not updating."
@@ -295,6 +324,7 @@ new_config_db_file() {
     fi
     host_db_file "$url" "$probe"
     rc=$?
+    NEW_CONTAINER_DB=$RESOLVED_CONTAINER_PATH
     docker rm -f "$probe" >/dev/null 2>&1
     return "$rc"
 }
@@ -307,6 +337,7 @@ write_state() {
         printf 'NEW_REV=%s\n' "$NEW_REV"
         printf 'DB_FILE=%s\n' "$DB_FILE"
         printf 'BACKUP_FILE=%s\n' "$BACKUP_FILE"
+        printf 'RETRY=%s\n' "$RETRY"
     } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE" && sync
 }
 
@@ -326,6 +357,8 @@ load_state() {
     NEW_REV=$(state_value NEW_REV)
     DB_FILE=$(state_value DB_FILE)
     BACKUP_FILE=$(state_value BACKUP_FILE)
+    RETRY=$(state_value RETRY)
+    case "$RETRY" in ''|retry) ;; *) return 1 ;; esac
     is_commit_id "$OLD_REV" || return 1
     if [ -n "$BACKUP_FILE" ]; then
         case "$BACKUP_FILE" in
@@ -339,16 +372,16 @@ load_state() {
 
 # --- SQLite side files ----------------------------------------------------------
 # SQLite keeps uncommitted state in "<db>-journal" (or "-wal"/"-shm") beside
-# the database. A hot journal left by a killed process is replayed the next
-# time the file is opened, so a database must not be copied, or restored
-# over, while one is present.
-
-db_sidecars() {
-    for suffix in -journal -wal -shm; do
-        [ -e "$1$suffix" ] && printf '%s\n' "$1$suffix"
-    done
-    return 0
-}
+# the database. A hot journal left by a killed process is rolled back the next
+# time SQLite takes a lock on the file; until then the file alone is not the
+# whole database. Taking (and releasing) a write lock with SQLite itself
+# settles it: a hot journal is rolled back and removed, a WAL is checkpointed,
+# and an inactive journal, which SQLite ignores, is left harmlessly in place.
+SETTLE_PY='import sqlite3, sys
+c = sqlite3.connect(sys.argv[1], isolation_level=None)
+c.execute("BEGIN IMMEDIATE")
+c.execute("ROLLBACK")
+c.close()'
 
 # --- rollback -----------------------------------------------------------------
 
@@ -360,6 +393,12 @@ roll_back() {
     log ERROR "$1 Rolling back to ${OLD_REV}."
     # With "retry" as $2 the refusal was about this server's state, not the
     # new code, so the commit is not marked failed.
+    # Record the disposition, so a later run that finishes this rollback
+    # keeps it.
+    if [ "${2:-}" = retry ] && [ "$RETRY" != retry ]; then
+        RETRY=retry
+        write_state || log WARN "Could not record in $REPO_DIR/$STATE_FILE that this update may be retried."
+    fi
     if [ "${2:-}" != retry ] && [ -n "$NEW_REV" ]; then
         printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
     fi
@@ -378,7 +417,7 @@ roll_back() {
         # cannot be replayed into the restored database when it is opened.
         for suffix in -journal -wal -shm; do
             [ -e "$DB_FILE$suffix" ] || continue
-            if ! mv -f "$DB_FILE$suffix" "$failed_copy$suffix"; then
+            if ! mv -f "$DB_FILE$suffix" "$failed_copy$suffix" || ! chmod 600 "$failed_copy$suffix"; then
                 log ERROR "ROLLBACK FAILED: could not move $DB_FILE$suffix aside, so the database was not restored. The app is stopped."
                 finish 2
             fi
@@ -471,9 +510,11 @@ case "$LOCK_MODE" in
         exit 1 ;;
 esac
 
-acquire_lock || exit 1
+# Traps first, so a run stopped while taking the lock still releases what it
+# holds of it.
 trap 'release_lock' EXIT
 trap 'on_signal' INT TERM
+acquire_lock || exit 1
 
 for tool in git docker; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -510,7 +551,7 @@ if [ -f "$STATE_FILE" ]; then
         finish 2
     fi
     UPDATING=1
-    roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish."
+    roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish." "$RETRY"
 fi
 
 current_branch=$(git symbolic-ref --short -q HEAD || true)
@@ -587,12 +628,12 @@ if ! run_logged compose stop "$SERVICE" || app_is_running; then
     roll_back "Could not stop the app."
 fi
 
-# The app is stopped, so a plain copy of the SQLite file is consistent,
-# unless SQLite left side files behind (a crash mid-write). Then the file
-# alone is not the whole database, so do not back it up or migrate it.
-sidecars=$(db_sidecars "$DB_FILE")
-if [ -n "$sidecars" ]; then
-    roll_back "SQLite left uncommitted changes beside the database ($(echo "$sidecars" | tr '\n' ' ')), so it cannot be backed up safely. Start the app once so SQLite finishes them, then run this script again." retry
+# The app is stopped. Let SQLite settle any side files a crash left, so the
+# main file alone is the whole database and a plain copy is consistent.
+log INFO "Checking the database with SQLite."
+if ! run_logged compose run --rm -T --no-deps --entrypoint python "$SERVICE" -c "$SETTLE_PY" "$NEW_CONTAINER_DB" \
+    || [ -e "$DB_FILE-wal" ]; then
+    roll_back "SQLite could not settle the database before the backup (details above), so it was not backed up or migrated." retry
 fi
 # The backup holds personal data, so only its owner may read it.
 candidate="$BACKUP_DIR/wedding_organizer_pre_update_${TIMESTAMP}.db"
