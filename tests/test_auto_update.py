@@ -8,7 +8,6 @@ baseline and migration step, so the script's real git, backup, locking and
 rollback logic runs against real files without Docker or the network.
 """
 
-import fcntl
 import os
 import re
 import shutil
@@ -20,6 +19,10 @@ import time
 from pathlib import Path
 
 import pytest
+
+# The script and these tests need a POSIX system; skip the whole module, not
+# just its tests, so collection does not fail where fcntl does not exist.
+fcntl = pytest.importorskip("fcntl", reason="auto-update tests need a POSIX system")
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "auto-update.sh"
@@ -525,7 +528,7 @@ class TestRollback:
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert deployment.backups("failed_update")[0].read_bytes() == migrated
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
+    @pytest.mark.skipif(getattr(os, "geteuid", lambda: -1)() == 0, reason="root can write any file")
     def test_database_this_user_cannot_write_is_not_updated(self, deployment):
         """A rollback could not restore it, so nothing may start."""
         before = deployment.head()
