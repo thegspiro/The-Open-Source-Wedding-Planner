@@ -95,16 +95,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install pip-audit
 
-      # PYSEC-2026-3412 (WeasyPrint CSS injection via presentational hints) has
-      # no fixed release upstream. It needs an attacker-controlled `background`
-      # attribute in the HTML being rendered; ours comes from our own Jinja
-      # templates with autoescaping on, so user data cannot introduce one.
-      # Remove the ignore when a fixed WeasyPrint ships.
       - name: Audit dependencies for known vulnerabilities
         run: |
           pip-audit -r requirements.txt \
-            --progress-spinner off \
-            --ignore-vuln PYSEC-2026-3412
+            --progress-spinner off
 
   test:
     name: Tests
