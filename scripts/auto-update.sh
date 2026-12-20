@@ -387,6 +387,25 @@ c.close()'
 
 # Put back the code and database from before the update and restart the
 # previous version. Ends the script.
+# make_private FILE: leave FILE readable by its owner only. The container
+# runs as root, so a side file it wrote may belong to root when this script
+# does not; chmod then fails. Such a file is fine as it is if neither its
+# group nor others can read it. Otherwise it is replaced by a private copy
+# owned by this user (renaming over it needs only the directory's write
+# permission, which moving it here already needed).
+make_private() {
+    chmod 600 "$1" 2>/dev/null && return 0
+    if [ -z "$(find "$1" -prune \( -perm -040 -o -perm -004 \) -print)" ]; then
+        return 0
+    fi
+    private_tmp="$1.private.$$"
+    if (umask 077 && cp "$1" "$private_tmp") && cmp -s "$1" "$private_tmp" && mv -f "$private_tmp" "$1"; then
+        return 0
+    fi
+    rm -f "$private_tmp"
+    return 1
+}
+
 roll_back() {
     trap '' INT TERM
     ROLLING_BACK=1
@@ -417,7 +436,7 @@ roll_back() {
         # cannot be replayed into the restored database when it is opened.
         for suffix in -journal -wal -shm; do
             [ -e "$DB_FILE$suffix" ] || continue
-            if ! mv -f "$DB_FILE$suffix" "$failed_copy$suffix" || ! chmod 600 "$failed_copy$suffix"; then
+            if ! mv -f "$DB_FILE$suffix" "$failed_copy$suffix" || ! make_private "$failed_copy$suffix"; then
                 log ERROR "ROLLBACK FAILED: could not move $DB_FILE$suffix aside, so the database was not restored. The app is stopped."
                 finish 2
             fi

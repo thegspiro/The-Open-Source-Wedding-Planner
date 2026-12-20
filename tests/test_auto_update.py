@@ -40,6 +40,7 @@ pytestmark = pytest.mark.skipif(
 #                         /app/instance (default: the clone's instance/)
 #   STUB_BLOCK_STATE_ON_STOP  make the state file unwritable at the first stop
 #   STUB_LEAVE_JOURNAL    the migration leaves a SQLite "-journal" behind
+#   STUB_JOURNAL_MODE     the mode of that journal (default: from the umask)
 #   STUB_SETTLE_RC        exit status of the SQLite settle step; on success
 #                         it removes a non-empty "-journal" (a hot journal is
 #                         rolled back) and leaves an empty one (inactive)
@@ -110,6 +111,9 @@ case "$2" in
         printf ' migrated' >>"${STUB_DB_FILE:-instance/wedding_organizer.db}"
         if [ -n "${STUB_LEAVE_JOURNAL:-}" ]; then
             printf 'hot journal' >"${STUB_DB_FILE:-instance/wedding_organizer.db}-journal"
+            if [ -n "${STUB_JOURNAL_MODE:-}" ]; then
+                chmod "$STUB_JOURNAL_MODE" "${STUB_DB_FILE:-instance/wedding_organizer.db}-journal"
+            fi
         fi
         exit "${STUB_MIGRATE_RC:-0}" ;;
     *) exit 1 ;;
@@ -121,7 +125,7 @@ STUB_VARS = (
     "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
     "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
-    "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC",
+    "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC", "STUB_JOURNAL_MODE",
 )
 
 
@@ -471,6 +475,45 @@ class TestRollback:
         moved = Path(f"{failed}-journal")
         assert moved.read_bytes() == b"hot journal"
         assert stat.S_IMODE(moved.stat().st_mode) == 0o600
+
+    @staticmethod
+    def _chmod_fails_on_journals(deployment):
+        """Stand in for a journal owned by root while the script is not root."""
+        fake = deployment.path.parent / "bin" / "chmod"
+        fake.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do case "$a" in *-journal) exit 1 ;; esac; done\n'
+            'exec /bin/chmod "$@"\n'
+        )
+        fake.chmod(0o755)
+
+    def test_rollback_replaces_a_journal_it_cannot_chmod(self, deployment, monkeypatch):
+        """A readable journal this user cannot chmod is swapped for a private copy."""
+        self._chmod_fails_on_journals(deployment)
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        monkeypatch.setenv("STUB_LEAVE_JOURNAL", "1")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        failed = deployment.backups("failed_update")[0]
+        moved = Path(f"{failed}-journal")
+        assert moved.read_bytes() == b"hot journal"
+        assert stat.S_IMODE(moved.stat().st_mode) == 0o600
+        assert not list(moved.parent.glob("*.private.*"))
+
+    def test_rollback_accepts_a_private_journal_it_cannot_chmod(self, deployment, monkeypatch):
+        """A journal only its owner can read is left as it is, and the rollback goes on."""
+        self._chmod_fails_on_journals(deployment)
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        monkeypatch.setenv("STUB_LEAVE_JOURNAL", "1")
+        monkeypatch.setenv("STUB_JOURNAL_MODE", "600")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        failed = deployment.backups("failed_update")[0]
+        assert stat.S_IMODE(Path(f"{failed}-journal").stat().st_mode) == 0o600
 
     def test_hot_journal_is_settled_by_sqlite_before_backup(self, deployment):
         """A hot journal left by a crash is rolled back by SQLite, then backed up."""
