@@ -46,6 +46,8 @@ import math
 from functools import wraps
 from urllib.parse import urlparse
 
+from sqlalchemy.exc import SQLAlchemyError
+
 logger = logging.getLogger(__name__)
 from security import init_security, rate_limit, sanitize_string, validate_email, validate_phone, validate_password_strength, validate_rsvp_submission, validate_time_string, validate_name_pronunciation, validate_text_field, validate_external_url, ROLE_HIERARCHY
 
@@ -3133,12 +3135,19 @@ def _shot_references(wedding_id):
 @login_required
 def photos_attach_reference(wedding_id, shot_id):
     shot = get_entity_or_404(PhotoShot, shot_id, wedding_id)
-    idea_id = request.form.get('idea_id', type=int)
-    if idea_id is None or not 0 < idea_id < 2 ** 63:
+    idea_id = _safe_id(request.form.get('idea_id'))
+    if idea_id is None:
         flash('Choose an idea to attach.', 'error')
         return redirect(url_for('photos_view', wedding_id=wedding_id))
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
-    idea.photo_shot_id = shot.id
+    # Conditional UPDATE: a second tab must not move an idea that is already
+    # on another shot, and only photography ideas belong on the shot list.
+    attached = InspirationIdea.query.filter_by(
+        id=idea_id, wedding_id=wedding_id, area='photography', photo_shot_id=None,
+    ).update({'photo_shot_id': shot.id}, synchronize_session=False)
+    if not attached:
+        flash("That idea is already attached to a shot or isn't a photography idea.", 'error')
+        return redirect(url_for('photos_view', wedding_id=wedding_id))
     log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
     flash('Reference attached to the shot.', 'success')
@@ -3170,6 +3179,19 @@ _IDEA_LINK_FIELDS = (
 )
 
 
+def _safe_id(value):
+    """A positive id that fits SQLite's 64-bit integers, or None."""
+    try:
+        entity_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    return entity_id if 0 < entity_id < 2 ** 63 else None
+
+
+def _has_control_chars(text):
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
 def _parse_idea_form(form, wedding_id):
     """Clean the idea form. Returns (values, errors); nothing is saved here.
 
@@ -3191,6 +3213,8 @@ def _parse_idea_form(form, wedding_id):
         errors.append('Give the idea a title.')
     elif len(values['title']) > 200:
         errors.append('Titles can be at most 200 characters.')
+    elif _has_control_chars(values['title']):
+        errors.append("Titles can't contain control characters.")
 
     url_error = False
     for field, require_https in (('link_url', False), ('image_url', True)):
@@ -3207,30 +3231,46 @@ def _parse_idea_form(form, wedding_id):
         values[field] = None
         if not raw:
             continue
-        try:
-            entity_id = int(raw)
-        except ValueError:
-            entity_id = None
-        if entity_id is not None and not 0 < entity_id < 2 ** 63:
-            entity_id = None  # SQLite integers overflow past this
+        entity_id = _safe_id(raw)
         entity = db.session.get(model, entity_id) if entity_id is not None else None
         if entity is None or entity.wedding_id != wedding_id:
             errors.append(f"That {noun} isn't part of this wedding.")
         else:
             values[field] = entity_id
 
+    # Only photography ideas sit on the shot list. A shot chosen for any other
+    # area is refused rather than dropped, so moving an idea out of
+    # Photography means also setting its shot to None, on purpose.
+    if values['area'] != 'photography' and values['photo_shot_id'] is not None:
+        errors.append('Only Photography ideas can be attached to a photo shot. '
+                      'Set the area to Photography, or set Photo shot to None.')
+
     return values, errors
 
 
-def _idea_return_url(wedding_id, return_to):
-    """Only module pages that show ideas are valid return targets."""
+def _board_filters(source):
+    """The board's filters from request args/form, validated: only known area
+    keys and the literal flag '1'. Returns url_for keyword arguments."""
+    filters = {}
+    areas = [a for a in source.getlist('area') if a in _INSPIRATION_AREA_KEYS]
+    if areas:
+        filters['area'] = areas
+    for flag in ('favorites', 'decided'):
+        if source.get(flag) == '1':
+            filters[flag] = '1'
+    return filters
+
+
+def _idea_return_url(wedding_id, return_to, filters=None):
+    """Only module pages that show ideas are valid return targets; the board
+    gets its validated filters back, never a URL taken from the request."""
     if return_to in INSPIRATION_AREA_PAGES:
         return url_for(return_to, wedding_id=wedding_id)
-    return url_for('inspiration_view', wedding_id=wedding_id)
+    return url_for('inspiration_view', wedding_id=wedding_id, **(filters or {}))
 
 
 def _render_idea_form(wedding, idea, values, errors, return_to):
-    allow_external_images()
+    # The form shows no picture of the idea, so it keeps the strict image CSP.
     return render_template(
         'inspiration/form.html', wedding=wedding, idea=idea, values=values,
         errors=errors, return_to=return_to, areas=INSPIRATION_AREAS,
@@ -3266,9 +3306,10 @@ def _inspiration_context(wedding, endpoint):
 @login_required
 def inspiration_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
-    areas = [a for a in request.args.getlist('area') if a in _INSPIRATION_AREA_KEYS]
-    favorites_only = request.args.get('favorites') == '1'
-    decided_only = request.args.get('decided') == '1'
+    filters = _board_filters(request.args)
+    areas = filters.get('area', [])
+    favorites_only = 'favorites' in filters
+    decided_only = 'decided' in filters
 
     query = InspirationIdea.query.filter_by(wedding_id=wedding_id)
     if areas:
@@ -3307,8 +3348,8 @@ def inspiration_add(wedding_id):
     return_to = request.args.get('return_to', '')
     area = request.args.get('area')
     values = {'area': area if area in _INSPIRATION_AREA_KEYS else 'other'}
-    shot_id = request.args.get('shot_id', type=int)
-    if shot_id and 0 < shot_id < 2 ** 63:
+    shot_id = _safe_id(request.args.get('shot_id'))
+    if shot_id is not None:
         shot = db.session.get(PhotoShot, shot_id)
         if shot is not None and shot.wedding_id == wedding_id:
             values['photo_shot_id'] = shot.id
@@ -3348,7 +3389,8 @@ def inspiration_delete(wedding_id, idea_id):
     db.session.delete(idea)
     db.session.commit()
     flash('Idea removed.', 'success')
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 
 @app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/favorite', methods=['POST'])
@@ -3356,9 +3398,9 @@ def inspiration_delete(wedding_id, idea_id):
 def inspiration_toggle_favorite(wedding_id, idea_id):
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
     idea.is_favorite = not idea.is_favorite
-    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 
 @app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/decided', methods=['POST'])
@@ -3366,9 +3408,9 @@ def inspiration_toggle_favorite(wedding_id, idea_id):
 def inspiration_toggle_decided(wedding_id, idea_id):
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
     idea.is_decided = not idea.is_decided
-    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 # ============================================
 # MUSIC & PLAYLIST ROUTES
@@ -7063,6 +7105,16 @@ def export_wedding_json(wedding_id):
     response.headers['Content-Disposition'] = f'attachment; filename=wedding_{safe_name}_{wedding_id}.json'
     return response
 
+def _required_columns(model_cls):
+    """NOT NULL columns an import row has to supply itself (no default, not
+    the primary key or a foreign key the import sets)."""
+    return [
+        col.name for col in model_cls.__table__.columns
+        if not col.nullable and col.default is None and col.server_default is None
+        and not col.primary_key and not col.foreign_keys
+    ]
+
+
 @app.route('/wedding/<int:wedding_id>/import/full', methods=['POST'])
 @login_required
 def import_wedding_json(wedding_id):
@@ -7142,166 +7194,209 @@ def import_wedding_json(wedding_id):
         return bool(val) if val else False
 
     counts = {}
-    # Old id -> new id, so imported ideas can point at the imported rows.
-    id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}
-
-    # Import simple list models
-    model_map = {
-        'guests': (Guest, {'name': str, 'email': str, 'phone': str, 'address': str,
-                          'rsvp_status': str, 'meal_choice': str, 'dietary_restrictions': str,
-                          'side': str, 'guest_type': str, 'household_group': str, 'social_groups': str,
-                          'is_plus_one': _safe_bool, 'plus_one_of': str,
-                          'gift_received': _safe_bool, 'thank_you_sent': _safe_bool,
-                          'rsvp_notes': str}),
-        'tasks': (Task, {'title': str, 'description': str, 'priority': str, 'category': str,
-                        'assigned_to': str, 'completed': _safe_bool, 'is_milestone': _safe_bool,
-                        'due_date': _parse_dt}),
-        'bridal_party': (BridalPartyMember, {'name': str, 'role': str, 'side': str, 'email': str,
-                                             'phone': str, 'responsibilities': str,
-                                             'gift_idea': str, 'gift_cost': _safe_float,
-                                             'gift_purchased': _safe_bool, 'processional_order': _safe_int}),
-        'registry_items': (RegistryItem, {'item_name': str, 'store': str, 'url': str,
-                                         'price': _safe_float, 'quantity_requested': _safe_int,
-                                         'quantity_purchased': _safe_int, 'purchased_by': str}),
-        'attire': (Attire, {'person_name': str, 'person_type': str, 'garment_type': str,
-                           'designer': str, 'color': str, 'size': str, 'store': str,
-                           'price': _safe_float, 'purchased': _safe_bool, 'accessories': str, 'notes': str}),
-        'songs': (Song, {'title': str, 'artist': str, 'moment': str, 'spotify_url': str,
-                        'duration_minutes': _safe_float, 'notes': str, 'order': _safe_int}),
-        'photo_shots': (PhotoShot, {'category': str, 'description': str, 'people': str,
-                                    'priority': str, 'captured': _safe_bool, 'notes': str}),
-        'floral_items': (FloralItem, {'item_type': str, 'recipient': str, 'flowers': str,
-                                      'colors': str, 'quantity': _safe_int, 'cost': _safe_float, 'notes': str}),
-        'invitations': (Invitation, {'item_type': str, 'designer': str, 'quantity': _safe_int,
-                                     'cost': _safe_float, 'status': str, 'notes': str}),
-        'speeches': (SpeechToast, {'speaker_name': str, 'speech_type': str, 'order': _safe_int,
-                                   'duration_minutes': _safe_int, 'reviewed': _safe_bool, 'notes': str}),
-        'favors': (WeddingFavor, {'description': str, 'quantity': _safe_int, 'cost_per_item': _safe_float,
-                                  'total_cost': _safe_float, 'assembled': _safe_bool, 'vendor': str, 'notes': str}),
-        'gifts': (Gift, {'event': str, 'from_name': str, 'description': str,
-                         'estimated_value': _safe_float, 'thank_you_sent': _safe_bool, 'notes': str,
-                         'date_received': _parse_date}),
-        'tips': (TipItem, {'recipient': str, 'service_category': str, 'suggested_amount': _safe_float,
-                           'actual_amount': _safe_float, 'payment_method': str,
-                           'envelope_prepared': _safe_bool, 'given': _safe_bool, 'notes': str}),
-        'contingency_plans': (ContingencyPlan, {'category': str, 'title': str, 'description': str,
-                                                'contact_name': str, 'contact_phone': str, 'notes': str}),
-        'accommodations': (Accommodation, {'accommodation_type': str, 'name': str, 'address': str,
-                                           'phone': str, 'website': str, 'block_code': str, 'rate': str,
-                                           'rooms_reserved': _safe_int, 'welcome_bag': _safe_bool, 'notes': str}),
-        'day_of_items': (DayOfTimelineItem, {'title': str, 'description': str, 'location': str,
-                                             'who': str, 'category': str, 'order': _safe_int,
-                                             'time': _parse_time}),
-        'hair_makeup': (HairMakeup, {'person_name': str, 'service_type': str, 'stylist_name': str,
-                                     'style_notes': str, 'trial_completed': _safe_bool,
-                                     'cost': _safe_float, 'notes': str, 'appointment_time': _parse_time}),
-        'guest_groups': (GuestGroup, {'name': str, 'color': str, 'seat_together': _safe_bool,
-                                      'priority': _safe_int, 'notes': str}),
-    }
-
-    for key, (model_cls, field_map) in model_map.items():
-        items = data.get(key, [])
-        if not items:
-            continue
-        count = 0
-        for item_data in items:
-            obj = model_cls(wedding_id=wedding_id)
-            for field, converter in field_map.items():
-                val = item_data.get(field)
-                if val is not None and val != '':
-                    try:
-                        setattr(obj, field, converter(val) if converter != str else sanitize_string(str(val)))
-                    except (ValueError, TypeError):
-                        pass
-            db.session.add(obj)
-            old_id = item_data.get('id')
-            if key in id_maps and isinstance(old_id, int) and not isinstance(old_id, bool):
-                db.session.flush()
-                id_maps[key][old_id] = obj.id
-            count += 1
-        counts[key] = count
-
-    # Import vendors with nested communication log
-    vendor_items = data.get('vendors', [])
-    if vendor_items:
-        v_count = 0
-        for v_data in vendor_items:
-            vendor = Vendor(wedding_id=wedding_id)
-            for field in ['category', 'business_name', 'contact_name', 'email', 'phone',
-                         'website', 'notes', 'setup_instructions', 'service_location']:
-                val = v_data.get(field)
-                if val:
-                    setattr(vendor, field, sanitize_string(str(val)))
-            for field in ['total_cost', 'deposit_amount', 'balance_due']:
-                val = v_data.get(field)
-                if val is not None:
-                    try:
-                        setattr(vendor, field, float(val))
-                    except (ValueError, TypeError):
-                        pass
-            vendor.contract_signed = _safe_bool(v_data.get('contract_signed'))
-            vendor.deposit_paid = _safe_bool(v_data.get('deposit_paid'))
-            vendor.service_date = _parse_date(v_data.get('service_date'))
-            db.session.add(vendor)
-            db.session.flush()
-            old_id = v_data.get('id')
-            if isinstance(old_id, int) and not isinstance(old_id, bool):
-                id_maps['vendors'][old_id] = vendor.id
-            for note_data in v_data.get('communication_log', []):
-                note = VendorNote(vendor_id=vendor.id)
-                for f in ['note_type', 'subject', 'content']:
-                    val = note_data.get(f)
-                    if val:
-                        setattr(note, f, sanitize_string(str(val)))
-                note.date = _parse_dt(note_data.get('date')) or datetime.utcnow()
-                db.session.add(note)
-            v_count += 1
-        counts['vendors'] = v_count
-
-    # Inspiration ideas: URLs are validated, never sanitize_string'd (it
-    # truncates). Links to tasks/shots/vendors follow id_maps or are cleared.
+    rows_skipped = {}
     ideas_skipped = 0
-    idea_items = data.get('inspiration_ideas') or []
-    if isinstance(idea_items, list) and idea_items:
-        idea_count = 0
-        for idea_data in idea_items:
-            if not isinstance(idea_data, dict):
-                ideas_skipped += 1
-                continue
-            urls = {}
-            for field, require_https in (('link_url', False), ('image_url', True)):
-                raw = idea_data.get(field)
-                try:
-                    urls[field] = validate_external_url(raw, require_https=require_https) if isinstance(raw, str) else ''
-                except ValueError:
-                    urls[field] = ''
-            title = sanitize_string(str(idea_data.get('title') or ''), max_length=200)
-            if not title or not (urls['link_url'] or urls['image_url']):
-                ideas_skipped += 1
-                continue
-            area = idea_data.get('area')
-            refs = {}
-            for field, map_key in (('task_id', 'tasks'), ('photo_shot_id', 'photo_shots'), ('vendor_id', 'vendors')):
-                old_id = idea_data.get(field)
-                refs[field] = id_maps[map_key].get(old_id) if isinstance(old_id, int) and not isinstance(old_id, bool) else None
-            db.session.add(InspirationIdea(
-                wedding_id=wedding_id,
-                title=title,
-                link_url=urls['link_url'] or None,
-                image_url=urls['image_url'] or None,
-                notes=sanitize_string(str(idea_data.get('notes') or ''), max_length=5000) or None,
-                area=area if isinstance(area, str) and area in INSPIRATION_AREA_LABELS else 'other',
-                is_favorite=_safe_bool(idea_data.get('is_favorite')),
-                is_decided=_safe_bool(idea_data.get('is_decided')),
-                **refs,
-            ))
-            idea_count += 1
-        counts['inspiration_ideas'] = idea_count
+    try:
+        # Old id -> new id, so imported ideas can point at the imported rows.
+        id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}
 
-    db.session.commit()
+        # Import simple list models
+        model_map = {
+            'guests': (Guest, {'name': str, 'email': str, 'phone': str, 'address': str,
+                              'rsvp_status': str, 'meal_choice': str, 'dietary_restrictions': str,
+                              'side': str, 'guest_type': str, 'household_group': str, 'social_groups': str,
+                              'is_plus_one': _safe_bool, 'plus_one_of': str,
+                              'gift_received': _safe_bool, 'thank_you_sent': _safe_bool,
+                              'rsvp_notes': str}),
+            'tasks': (Task, {'title': str, 'description': str, 'priority': str, 'category': str,
+                            'assigned_to': str, 'completed': _safe_bool, 'is_milestone': _safe_bool,
+                            'due_date': _parse_dt}),
+            'bridal_party': (BridalPartyMember, {'name': str, 'role': str, 'side': str, 'email': str,
+                                                 'phone': str, 'responsibilities': str,
+                                                 'gift_idea': str, 'gift_cost': _safe_float,
+                                                 'gift_purchased': _safe_bool, 'processional_order': _safe_int}),
+            'registry_items': (RegistryItem, {'item_name': str, 'store': str, 'url': str,
+                                             'price': _safe_float, 'quantity_requested': _safe_int,
+                                             'quantity_purchased': _safe_int, 'purchased_by': str}),
+            'attire': (Attire, {'person_name': str, 'person_type': str, 'garment_type': str,
+                               'designer': str, 'color': str, 'size': str, 'store': str,
+                               'price': _safe_float, 'purchased': _safe_bool, 'accessories': str, 'notes': str}),
+            'songs': (Song, {'title': str, 'artist': str, 'moment': str, 'spotify_url': str,
+                            'duration_minutes': _safe_float, 'notes': str, 'order': _safe_int}),
+            'photo_shots': (PhotoShot, {'category': str, 'description': str, 'people': str,
+                                        'priority': str, 'captured': _safe_bool, 'notes': str}),
+            'floral_items': (FloralItem, {'item_type': str, 'recipient': str, 'flowers': str,
+                                          'colors': str, 'quantity': _safe_int, 'cost': _safe_float, 'notes': str}),
+            'invitations': (Invitation, {'item_type': str, 'designer': str, 'quantity': _safe_int,
+                                         'cost': _safe_float, 'status': str, 'notes': str}),
+            'speeches': (SpeechToast, {'speaker_name': str, 'speech_type': str, 'order': _safe_int,
+                                       'duration_minutes': _safe_int, 'reviewed': _safe_bool, 'notes': str}),
+            'favors': (WeddingFavor, {'description': str, 'quantity': _safe_int, 'cost_per_item': _safe_float,
+                                      'total_cost': _safe_float, 'assembled': _safe_bool, 'vendor': str, 'notes': str}),
+            'gifts': (Gift, {'event': str, 'from_name': str, 'description': str,
+                             'estimated_value': _safe_float, 'thank_you_sent': _safe_bool, 'notes': str,
+                             'date_received': _parse_date}),
+            'tips': (TipItem, {'recipient': str, 'service_category': str, 'suggested_amount': _safe_float,
+                               'actual_amount': _safe_float, 'payment_method': str,
+                               'envelope_prepared': _safe_bool, 'given': _safe_bool, 'notes': str}),
+            'contingency_plans': (ContingencyPlan, {'category': str, 'title': str, 'description': str,
+                                                    'contact_name': str, 'contact_phone': str, 'notes': str}),
+            'accommodations': (Accommodation, {'accommodation_type': str, 'name': str, 'address': str,
+                                               'phone': str, 'website': str, 'block_code': str, 'rate': str,
+                                               'rooms_reserved': _safe_int, 'welcome_bag': _safe_bool, 'notes': str}),
+            'day_of_items': (DayOfTimelineItem, {'title': str, 'description': str, 'location': str,
+                                                 'who': str, 'category': str, 'order': _safe_int,
+                                                 'time': _parse_time}),
+            'hair_makeup': (HairMakeup, {'person_name': str, 'service_type': str, 'stylist_name': str,
+                                         'style_notes': str, 'trial_completed': _safe_bool,
+                                         'cost': _safe_float, 'notes': str, 'appointment_time': _parse_time}),
+            'guest_groups': (GuestGroup, {'name': str, 'color': str, 'seat_together': _safe_bool,
+                                          'priority': _safe_int, 'notes': str}),
+        }
+
+        for key, (model_cls, field_map) in model_map.items():
+            items = data.get(key, [])
+            if not items:
+                continue
+            count = 0
+            required = _required_columns(model_cls)
+            for item_data in items:
+                if not isinstance(item_data, dict):
+                    rows_skipped[key] = rows_skipped.get(key, 0) + 1
+                    continue
+                obj = model_cls(wedding_id=wedding_id)
+                for field, converter in field_map.items():
+                    val = item_data.get(field)
+                    if val is not None and val != '':
+                        try:
+                            setattr(obj, field, converter(val) if converter != str else sanitize_string(str(val)))
+                        except (ValueError, TypeError):
+                            pass
+                if any(getattr(obj, name) in (None, '') for name in required):
+                    rows_skipped[key] = rows_skipped.get(key, 0) + 1
+                    continue
+                db.session.add(obj)
+                old_id = item_data.get('id')
+                if key in id_maps and isinstance(old_id, int) and not isinstance(old_id, bool):
+                    db.session.flush()
+                    id_maps[key][old_id] = obj.id
+                count += 1
+            counts[key] = count
+
+        # Import vendors with nested communication log
+        vendor_items = data.get('vendors', [])
+        if vendor_items:
+            v_count = 0
+            vendor_required = _required_columns(Vendor)
+            for v_data in vendor_items:
+                if not isinstance(v_data, dict):
+                    rows_skipped['vendors'] = rows_skipped.get('vendors', 0) + 1
+                    continue
+                vendor = Vendor(wedding_id=wedding_id)
+                for field in ['category', 'business_name', 'contact_name', 'email', 'phone',
+                             'website', 'notes', 'setup_instructions', 'service_location']:
+                    val = v_data.get(field)
+                    if val:
+                        setattr(vendor, field, sanitize_string(str(val)))
+                if any(getattr(vendor, name) in (None, '') for name in vendor_required):
+                    rows_skipped['vendors'] = rows_skipped.get('vendors', 0) + 1
+                    continue
+                for field in ['total_cost', 'deposit_amount', 'balance_due']:
+                    val = v_data.get(field)
+                    if val is not None:
+                        try:
+                            setattr(vendor, field, float(val))
+                        except (ValueError, TypeError):
+                            pass
+                vendor.contract_signed = _safe_bool(v_data.get('contract_signed'))
+                vendor.deposit_paid = _safe_bool(v_data.get('deposit_paid'))
+                vendor.service_date = _parse_date(v_data.get('service_date'))
+                db.session.add(vendor)
+                db.session.flush()
+                old_id = v_data.get('id')
+                if isinstance(old_id, int) and not isinstance(old_id, bool):
+                    id_maps['vendors'][old_id] = vendor.id
+                for note_data in v_data.get('communication_log', []):
+                    note = VendorNote(vendor_id=vendor.id)
+                    for f in ['note_type', 'subject', 'content']:
+                        val = note_data.get(f)
+                        if val:
+                            setattr(note, f, sanitize_string(str(val)))
+                    note.date = _parse_dt(note_data.get('date')) or datetime.utcnow()
+                    db.session.add(note)
+                v_count += 1
+            counts['vendors'] = v_count
+
+        # Inspiration ideas: URLs are validated, never sanitize_string'd (it
+        # truncates). Links to tasks/shots/vendors follow id_maps or are cleared.
+        idea_items = data.get('inspiration_ideas') or []
+        if isinstance(idea_items, list) and idea_items:
+            idea_count = 0
+            for idea_data in idea_items:
+                if not isinstance(idea_data, dict):
+                    ideas_skipped += 1
+                    continue
+                urls = {}
+                for field, require_https in (('link_url', False), ('image_url', True)):
+                    raw = idea_data.get(field)
+                    try:
+                        urls[field] = validate_external_url(raw, require_https=require_https) if isinstance(raw, str) else ''
+                    except ValueError:
+                        urls[field] = ''
+                raw_title = idea_data.get('title')
+                title = sanitize_string(raw_title, max_length=200) if isinstance(raw_title, str) else ''
+                if not title or not (urls['link_url'] or urls['image_url']):
+                    ideas_skipped += 1
+                    continue
+                area = idea_data.get('area')
+                refs = {}
+                for field, map_key in (('task_id', 'tasks'), ('photo_shot_id', 'photo_shots'), ('vendor_id', 'vendors')):
+                    old_id = idea_data.get(field)
+                    refs[field] = id_maps[map_key].get(old_id) if isinstance(old_id, int) and not isinstance(old_id, bool) else None
+                # Keep the exported timestamps so module previews ("newest first")
+                # keep their order; missing, bad or future ones get the default.
+                stamps = {}
+                for field in ('created_at', 'updated_at'):
+                    raw = idea_data.get(field)
+                    parsed = _parse_dt(raw) if isinstance(raw, str) else None
+                    if parsed is not None and parsed <= datetime.utcnow():
+                        stamps[field] = parsed
+                db.session.add(InspirationIdea(
+                    wedding_id=wedding_id,
+                    title=title,
+                    link_url=urls['link_url'] or None,
+                    image_url=urls['image_url'] or None,
+                    notes=sanitize_string(str(idea_data.get('notes') or ''), max_length=5000) or None,
+                    area=area if isinstance(area, str) and area in INSPIRATION_AREA_LABELS else 'other',
+                    is_favorite=_safe_bool(idea_data.get('is_favorite')),
+                    is_decided=_safe_bool(idea_data.get('is_decided')),
+                    **refs,
+                    **stamps,
+                ))
+                idea_count += 1
+            counts['inspiration_ideas'] = idea_count
+
+        db.session.commit()
+    except (SQLAlchemyError, ValueError) as exc:
+        # Nothing from a half-applied file is kept, and the message carries
+        # no SQL or row data; only the exception class is logged.
+        db.session.rollback()
+        logger.warning('Wedding JSON import failed: %s', type(exc).__name__)
+        flash('The import could not be completed, so nothing was changed. '
+              'Check that the file is an unedited Wedding Organizer export.', 'error')
+        return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
 
     summary_parts = [f'{v} {k.replace("_", " ")}' for k, v in counts.items() if v > 0]
-    skipped_note = f' {ideas_skipped} ideas skipped (invalid links).' if ideas_skipped else ''
+    skipped_note = ''
+    if ideas_skipped:
+        noun = 'idea' if ideas_skipped == 1 else 'ideas'
+        skipped_note = f' {ideas_skipped} {noun} could not be imported.'
+    rows_total = sum(rows_skipped.values())
+    if rows_total:
+        noun = 'row' if rows_total == 1 else 'rows'
+        sections = ', '.join(k.replace('_', ' ') for k in rows_skipped)
+        skipped_note += (f' {rows_total} {noun} could not be imported because required '
+                         f'fields were missing ({sections}).')
     if summary_parts:
         flash(f'Successfully imported: {", ".join(summary_parts)}.{skipped_note}', 'success')
     else:

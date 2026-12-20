@@ -1,9 +1,8 @@
 {# "Saved inspiration" block for a module page. Expects: wedding, inspiration_ideas, inspiration_total, inspiration_endpoint. #}
-{% set section_areas = inspiration_areas %}
 <div class="module-section inspiration-section">
     <div class="section-header">
         <h2>Saved inspiration</h2>
-        <a href="{{ url_for('inspiration_add', wedding_id=wedding.id, area=section_areas[0], return_to=inspiration_endpoint) }}" class="btn-secondary btn-small">+ Add idea</a>
+        <a href="{{ url_for('inspiration_add', wedding_id=wedding.id, area=inspiration_areas[0], return_to=inspiration_endpoint) }}" class="btn-secondary btn-small">+ Add idea</a>
     </div>
     {% if inspiration_ideas %}
     <div class="dashboard-grid idea-grid">
@@ -13,7 +12,7 @@
         {% endfor %}
     </div>
     {% if inspiration_total > inspiration_ideas|length %}
-    <p><a href="{{ url_for('inspiration_view', wedding_id=wedding.id, area=section_areas) }}">See all {{ inspiration_total }} on the board</a></p>
+    <p><a href="{{ url_for('inspiration_view', wedding_id=wedding.id, area=inspiration_areas) }}">See all {{ inspiration_total }} on the board</a></p>
     {% endif %}
     {% else %}
     <p class="empty-message">Save links and pictures you love for this part of the wedding.</p>

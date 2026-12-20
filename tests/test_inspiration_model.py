@@ -133,9 +133,11 @@ def test_owned_properties_return_same_wedding_rows(app, populated_wedding):
 
 def test_clear_milestones_then_reused_id_does_not_leak(app, client, populated_wedding):
     wid = populated_wedding["wedding_id"]
-    _linked_idea(app, wid, is_milestone=True)
+    idea_id, _ = _linked_idea(app, wid, is_milestone=True)
     _login(client, populated_wedding["user_id"])
     assert client.post(f"/wedding/{wid}/milestones/clear").status_code == 302
+    with app.app_context():
+        assert db.session.get(InspirationIdea, idea_id).task_id is None
     _other_wedding_task(app, "Other wedding reused task")
     resp = client.get(f"/wedding/{wid}/inspiration")
     assert resp.status_code == 200

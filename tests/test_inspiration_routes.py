@@ -6,10 +6,12 @@ images, long CDN URLs kept whole, foreign vendor/task/shot IDs refused, and the
 board never leaking onto the share dashboard or redirecting off-site.
 """
 
+import re
 from datetime import datetime, timedelta
 from html import unescape
+from urllib.parse import parse_qs, urlsplit
 
-from models import db, InspirationIdea, PhotoShot, Task, Vendor, Wedding
+from models import db, ActivityLog, InspirationIdea, PhotoShot, Task, Vendor, Wedding
 
 
 def _count(app, wid):
@@ -202,7 +204,7 @@ class TestEdit:
         assert resp.status_code == 302
         with app.app_context():
             idea = db.session.get(InspirationIdea, idea_id)
-            assert idea.image_url in (None, "")
+            assert idea.image_url is None
             assert idea.link_url == "https://pin.it/abc123"
 
         board = client.get(f"/wedding/{wid}/inspiration").get_data(as_text=True)
@@ -230,7 +232,72 @@ class TestEdit:
         resp = client.get(f"/wedding/{wid}/inspiration/{populated['idea_ids'][0]}/edit")
         assert resp.status_code == 200
         assert 'value="Grandparents portrait"' in resp.get_data(as_text=True)
-        assert "img-src 'self' data: https:;" in resp.headers["Content-Security-Policy"]
+        # The form never renders the idea's picture, so it keeps the strict policy.
+        assert "img-src 'self' data:;" in resp.headers["Content-Security-Policy"]
+
+    SHOT_NEEDS_PHOTOGRAPHY = ("Only Photography ideas can be attached to a photo shot. "
+                              "Set the area to Photography, or set Photo shot to None.")
+
+    def test_moving_idea_out_of_photography_with_shot_still_chosen_is_refused(
+            self, app, populated_client):
+        """Nothing is dropped silently: the user must choose between the two."""
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = populated["idea_ids"][0]
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/edit", data={
+            "title": "Grandparents portrait", "link_url": "https://pin.it/abc123",
+            "area": "flowers", "photo_shot_id": str(populated["shot_id"]),
+        })
+        assert resp.status_code == 200
+        assert self.SHOT_NEEDS_PHOTOGRAPHY in unescape(resp.get_data(as_text=True))
+        with app.app_context():
+            idea = db.session.get(InspirationIdea, idea_id)
+            assert idea.area == "photography"
+            assert idea.photo_shot_id == populated["shot_id"]
+
+    def test_moving_idea_out_of_photography_after_clearing_its_shot(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = populated["idea_ids"][0]
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/edit", data={
+            "title": "Grandparents portrait", "link_url": "https://pin.it/abc123",
+            "area": "flowers", "photo_shot_id": "",
+        })
+        assert resp.status_code == 302
+        with app.app_context():
+            idea = db.session.get(InspirationIdea, idea_id)
+            assert idea.area == "flowers"
+            assert idea.photo_shot_id is None
+
+    def test_adding_non_photography_idea_with_a_shot_is_refused(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        resp = client.post(f"/wedding/{wid}/inspiration/add", data={
+            "title": "Bouquet close-up", "link_url": "https://example.com/bouquet",
+            "area": "other", "photo_shot_id": str(populated["shot_id"]),
+        })
+        assert resp.status_code == 200
+        assert self.SHOT_NEEDS_PHOTOGRAPHY in unescape(resp.get_data(as_text=True))
+        with app.app_context():
+            assert InspirationIdea.query.filter_by(title="Bouquet close-up").count() == 0
+
+    def test_title_with_control_characters_is_rejected(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        resp = client.post(f"/wedding/{wid}/inspiration/add", data={
+            "title": "Bell\x07title", "link_url": "https://example.com/a",
+        })
+        assert resp.status_code == 200
+        assert "Titles can't contain control characters." in unescape(resp.get_data(as_text=True))
+        with app.app_context():
+            assert InspirationIdea.query.filter(InspirationIdea.title.like("Bell%")).count() == 0
+
+
+def test_add_form_keeps_strict_image_csp(populated_client):
+    client, populated = populated_client
+    resp = client.get(f"/wedding/{populated['wedding_id']}/inspiration/add")
+    assert resp.status_code == 200
+    assert "img-src 'self' data:;" in resp.headers["Content-Security-Policy"]
 
 
 class TestTogglesAndDelete:
@@ -250,6 +317,17 @@ class TestTogglesAndDelete:
             idea = db.session.get(InspirationIdea, idea_id)
             assert idea.is_favorite is False
             assert idea.is_decided is False
+
+    def test_toggles_do_not_write_activity_log(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = populated["idea_ids"][1]
+        with app.app_context():
+            before = ActivityLog.query.filter_by(wedding_id=wid).count()
+        client.post(f"/wedding/{wid}/inspiration/{idea_id}/favorite")
+        client.post(f"/wedding/{wid}/inspiration/{idea_id}/decided")
+        with app.app_context():
+            assert ActivityLog.query.filter_by(wedding_id=wid).count() == before
 
     def test_delete_removes_row(self, app, populated_client):
         client, populated = populated_client
@@ -294,6 +372,53 @@ class TestBoard:
 
         body = client.get(f"/wedding/{wid}/inspiration?decided=1").get_data(as_text=True)
         assert flowers not in body and photo not in body
+
+    def test_area_filter_is_multi_select_checkboxes(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        _make_idea(app, wid, title="Long reception table", area="reception")
+        _make_idea(app, wid, title="Naked cake", area="cake")
+        body = client.get(f"/wedding/{wid}/inspiration?area=reception&area=cake").get_data(as_text=True)
+        boxes = re.findall(r'<input[^>]*name="area"[^>]*>', body)
+        checked = {re.search(r'value="([^"]+)"', b).group(1) for b in boxes if "checked" in b}
+        assert checked == {"reception", "cake"}
+        assert len(boxes) > 2  # one checkbox per area, not a single select
+        assert "<select" not in body.split('class="module-section idea-filters"', 1)[1].split("</form>", 1)[0]
+        assert "Long reception table" in body and "Naked cake" in body
+        assert "Wild meadow bouquet" not in body
+
+    def test_board_card_actions_keep_filters(self, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = populated["idea_ids"][1]
+        body = client.get(f"/wedding/{wid}/inspiration?area=flowers&area=cake&favorites=0").get_data(as_text=True)
+        form = body.split(f"/inspiration/{idea_id}/favorite", 1)[1].split("</form>", 1)[0]
+        assert re.search(r'name="area" value="flowers"', form)
+        assert re.search(r'name="area" value="cake"', form)
+
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/favorite",
+                           data={"area": ["flowers", "cake", "bogus"], "favorites": "1",
+                                 "return_to": ""})
+        location = urlsplit(resp.headers["Location"])
+        assert location.path == f"/wedding/{wid}/inspiration"
+        assert not location.netloc or location.netloc == "localhost"
+        assert parse_qs(location.query) == {"area": ["flowers", "cake"], "favorites": ["1"]}
+
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/decided",
+                           data={"area": "https://evil.example", "return_to": "https://evil.example",
+                                 "next": "https://evil.example"})
+        assert resp.headers["Location"].endswith(f"/wedding/{wid}/inspiration")
+        assert "evil" not in resp.headers["Location"]
+
+    def test_board_delete_keeps_filters(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = _make_idea(app, wid, title="Delete me")
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/delete",
+                           data={"area": "flowers", "decided": "1"})
+        location = urlsplit(resp.headers["Location"])
+        assert location.path == f"/wedding/{wid}/inspiration"
+        assert parse_qs(location.query) == {"area": ["flowers"], "decided": ["1"]}
 
     def test_board_renders_safe_markup(self, app, populated_client):
         client, populated = populated_client

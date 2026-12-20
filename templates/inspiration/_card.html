@@ -1,4 +1,14 @@
-{# One saved idea. Expects: idea, wedding, return_to (a module endpoint, or '' for the board). #}
+{# One saved idea. Expects: idea, wedding, return_to (a module endpoint, or '' for the board).
+   On the board, selected_areas/favorites_only/decided_only carry the filters back after an action. #}
+{% macro board_filters(prefix) %}
+{% if not return_to %}
+{% for key in selected_areas or [] %}
+<input type="hidden" id="{{ prefix }}-area-{{ idea.id }}-{{ key }}" name="area" value="{{ key }}">
+{% endfor %}
+{% if favorites_only %}<input type="hidden" id="{{ prefix }}-favorites-{{ idea.id }}" name="favorites" value="1">{% endif %}
+{% if decided_only %}<input type="hidden" id="{{ prefix }}-decided-{{ idea.id }}" name="decided" value="1">{% endif %}
+{% endif %}
+{% endmacro %}
 {% set idea_host = idea.link_host or idea.image_host %}
 <div class="dashboard-card idea-card{% if idea.is_decided %} idea-decided{% endif %}">
     {% if idea.image_url %}
@@ -41,12 +51,14 @@
     <div class="form-actions idea-actions">
         <form method="POST" action="{{ url_for('inspiration_toggle_favorite', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
             <input type="hidden" id="fav-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            {{ board_filters('fav') }}
             <button type="submit" class="btn-small {% if idea.is_favorite %}btn-primary{% else %}btn-secondary{% endif %}" aria-pressed="{{ 'true' if idea.is_favorite else 'false' }}">
                 {% if idea.is_favorite %}&#9733; Favorite{% else %}&#9734; Favorite{% endif %}
             </button>
         </form>
         <form method="POST" action="{{ url_for('inspiration_toggle_decided', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
             <input type="hidden" id="decided-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            {{ board_filters('decided') }}
             <button type="submit" class="btn-small {% if idea.is_decided %}btn-primary{% else %}btn-secondary{% endif %}" aria-pressed="{{ 'true' if idea.is_decided else 'false' }}">
                 {% if idea.is_decided %}Decided{% else %}Not decided{% endif %}
             </button>
@@ -54,6 +66,7 @@
         <a href="{{ url_for('inspiration_edit', wedding_id=wedding.id, idea_id=idea.id, return_to=return_to or None) }}" class="btn-secondary btn-small">Edit</a>
         <form method="POST" action="{{ url_for('inspiration_delete', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
             <input type="hidden" id="delete-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            {{ board_filters('delete') }}
             <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this idea?')">Delete</button>
         </form>
     </div>
