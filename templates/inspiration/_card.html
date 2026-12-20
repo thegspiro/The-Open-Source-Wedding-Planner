@@ -23,11 +23,11 @@
         {% if idea.notes %}
         <p class="idea-notes">{{ idea.notes[:160] }}{% if idea.notes|length > 160 %}&hellip;{% endif %}</p>
         {% endif %}
-        {% if idea.vendor or idea.task or idea.photo_shot %}
+        {% if idea.owned_vendor or idea.owned_task or idea.owned_photo_shot %}
         <ul class="idea-links">
-            {% if idea.vendor %}<li><strong>Vendor:</strong> {{ idea.vendor.business_name }}</li>{% endif %}
-            {% if idea.task %}<li><strong>Task:</strong> {{ idea.task.title }}</li>{% endif %}
-            {% if idea.photo_shot %}<li><strong>Shot:</strong> {{ idea.photo_shot.description }}</li>{% endif %}
+            {% if idea.owned_vendor %}<li><strong>Vendor:</strong> {{ idea.owned_vendor.business_name }}</li>{% endif %}
+            {% if idea.owned_task %}<li><strong>Task:</strong> {{ idea.owned_task.title }}</li>{% endif %}
+            {% if idea.owned_photo_shot %}<li><strong>Shot:</strong> {{ idea.owned_photo_shot.description }}</li>{% endif %}
         </ul>
         {% endif %}
         {% if idea.link_url %}

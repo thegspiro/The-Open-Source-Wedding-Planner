@@ -908,6 +908,23 @@ class InspirationIdea(db.Model):
     task = db.relationship('Task', backref=db.backref('inspiration_ideas'))
     photo_shot = db.relationship('PhotoShot', backref=db.backref('reference_ideas'))
 
+    # Templates use these, not the raw relationships: a stale or reused ID must
+    # never show another wedding's vendor, task or shot on this wedding's board.
+    def _owned(self, related):
+        return related if related is not None and related.wedding_id == self.wedding_id else None
+
+    @property
+    def owned_vendor(self):
+        return self._owned(self.vendor)
+
+    @property
+    def owned_task(self):
+        return self._owned(self.task)
+
+    @property
+    def owned_photo_shot(self):
+        return self._owned(self.photo_shot)
+
     @property
     def link_host(self):
         return url_host(self.link_url)

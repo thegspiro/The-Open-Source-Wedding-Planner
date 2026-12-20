@@ -30,13 +30,13 @@
             <div class="form-group">
                 <label for="link_url">Link</label>
                 <p class="form-help">The page you found it on, e.g. a Pinterest pin or a blog post.</p>
-                <input type="url" id="link_url" name="link_url" maxlength="2000" placeholder="https://" value="{{ values.get('link_url') or '' }}">
+                <input type="url" id="link_url" name="link_url" placeholder="https://" value="{{ values.get('link_url') or '' }}">
             </div>
 
             <div class="form-group">
                 <label for="image_url">Image address</label>
                 <p class="form-help">Right-click a picture and choose 'Copy image address', then paste it here. Must start with https://.</p>
-                <input type="url" id="image_url" name="image_url" maxlength="2000" placeholder="https://" value="{{ values.get('image_url') or '' }}">
+                <input type="url" id="image_url" name="image_url" placeholder="https://" value="{{ values.get('image_url') or '' }}">
             </div>
 
             <div class="form-group">

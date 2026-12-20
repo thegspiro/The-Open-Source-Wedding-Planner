@@ -409,3 +409,16 @@ def test_shared_view_has_no_ideas(app, client, populated_wedding):
     assert "Grandparents portrait" not in body
     assert "Wild meadow bouquet" not in body
     assert "img-src 'self' data:;" in resp.headers["Content-Security-Policy"]
+
+
+def test_url_inputs_have_no_maxlength(populated_client):
+    # Browsers silently cut a long paste at maxlength; the server enforces the limit instead.
+    import re
+    client, populated = populated_client
+    resp = client.get(f"/wedding/{populated['wedding_id']}/inspiration/add")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    for name in ("link_url", "image_url"):
+        tag = re.search(rf'<input[^>]*name="{name}"[^>]*>', body)
+        assert tag is not None
+        assert "maxlength" not in tag.group(0)

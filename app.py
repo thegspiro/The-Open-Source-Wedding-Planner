@@ -464,6 +464,18 @@ def get_wedding_or_403(wedding_id):
     return Wedding.query.get_or_404(wedding_id)
 
 
+def _detach_ideas_from_tasks(task_query):
+    """Null task_id on ideas linked to the tasks a bulk delete is about to remove.
+
+    Query.delete() skips the ORM, so the relationship cannot null the link
+    itself; without this the idea keeps a dangling id another wedding's new
+    task can later reuse.
+    """
+    InspirationIdea.query.filter(
+        InspirationIdea.task_id.in_(task_query.with_entities(Task.id))
+    ).update({InspirationIdea.task_id: None}, synchronize_session=False)
+
+
 def allow_external_images():
     """Let this response's CSP load https images (used by inspiration views)."""
     g.allow_external_images = True
@@ -1703,7 +1715,9 @@ def ceremony_idea_remove(wedding_id, element_id):
     delete_tasks = request.form.get('delete_tasks') == 'true'
     if delete_tasks:
         # Delete tasks that were auto-generated for this element
-        Task.query.filter_by(wedding_id=wedding_id, assigned_to=f'[{element.name}]').delete()
+        tasks = Task.query.filter_by(wedding_id=wedding_id, assigned_to=f'[{element.name}]')
+        _detach_ideas_from_tasks(tasks)
+        tasks.delete()
 
     db.session.commit()
     flash(f'{element.name} removed from your ceremony.', 'info')
@@ -3668,7 +3682,9 @@ def generate_milestones(wedding_id):
 @app.route('/wedding/<int:wedding_id>/milestones/clear', methods=['POST'])
 @login_required
 def clear_milestones(wedding_id):
-    Task.query.filter_by(wedding_id=wedding_id, is_milestone=True).delete()
+    milestones = Task.query.filter_by(wedding_id=wedding_id, is_milestone=True)
+    _detach_ideas_from_tasks(milestones)
+    milestones.delete()
     db.session.commit()
     flash('All milestones cleared.', 'success')
     return redirect(url_for('tasks_view', wedding_id=wedding_id))
