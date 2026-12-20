@@ -9163,7 +9163,13 @@ def print_wedding_party_guide(wedding_id):
 # Start reminder thread:
 # - Under gunicorn: __name__ != '__main__', start immediately
 # - Under `python app.py` with debug/reloader: only in the reloader child process
-if __name__ != '__main__':
+#
+# SKIP_REMINDER_THREAD=1 is for maintenance commands (`flask db upgrade`,
+# scripts/baseline_migrations.py) that import the app without serving it. The
+# thread processes due reminders the moment it starts, so without this a
+# one-off command would send reminders, and against a scratch copy of the
+# database it would send ones the live app then sends again.
+if __name__ != '__main__' and os.environ.get('SKIP_REMINDER_THREAD') != '1':
     start_reminder_thread()
 
 if __name__ == '__main__':

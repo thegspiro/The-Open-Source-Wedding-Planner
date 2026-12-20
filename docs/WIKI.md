@@ -52,6 +52,7 @@ wedding-organizer/
 ├── Dockerfile
 ├── .env.example            # Environment configuration reference
 ├── scripts/backup.sh       # Database backup and restore script
+├── scripts/baseline_migrations.py # Record migration history on databases made by create_all()
 └── docs/                   # Documentation
     ├── WIKI.md             # This file
     ├── TRAINING.md         # User training guide
