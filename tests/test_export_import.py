@@ -320,6 +320,52 @@ class TestBadUploads:
         assert "No data was imported" in response.get_data(as_text=True)
 
 
+class TestRowsMissingRequiredFields:
+    """A hand-edited or older file can drop a NOT NULL field; that row is
+    skipped, the rest still import, and the user never sees a 500."""
+
+    def test_task_without_due_date_is_skipped_not_a_500(self, app, populated_client,
+                                                        empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "tasks": [{"title": "No due date"},
+                      {"title": "Has due date", "due_date": "2027-05-01T00:00:00"}],
+            "guests": [{"name": "Valid Guest"}],
+        }
+        response = client.post(IMPORT.format(wid=empty_target),
+                               data={"file": (BytesIO(json.dumps(payload).encode()), "p.json")},
+                               content_type="multipart/form-data")
+        assert response.status_code == 302
+        body = client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "1 row could not be imported" in body
+        with app.app_context():
+            assert [t.title for t in Task.query.filter_by(wedding_id=empty_target)] == ["Has due date"]
+            assert Guest.query.filter_by(wedding_id=empty_target).count() == 1
+
+    def test_database_error_rolls_back_and_flashes_safely(self, app, populated_client,
+                                                          empty_target, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+        client, _ = populated_client
+        real_commit = db.session.commit
+
+        def failing_commit():
+            raise IntegrityError("INSERT secret-statement", {"p": "secret-param"}, Exception("x"))
+
+        monkeypatch.setattr(db.session, "commit", failing_commit)
+        payload = {"export_version": "1.0", "guests": [{"name": "Should Not Land"}]}
+        response = client.post(IMPORT.format(wid=empty_target),
+                               data={"file": (BytesIO(json.dumps(payload).encode()), "p.json")},
+                               content_type="multipart/form-data")
+        monkeypatch.setattr(db.session, "commit", real_commit)
+        assert response.status_code == 302
+        body = client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "The import could not be completed" in body
+        assert "secret" not in body
+        with app.app_context():
+            assert Guest.query.filter_by(wedding_id=empty_target).count() == 0
+
+
 class TestImportCannotBeAimedElsewhere:
     """The file supplies content; the URL supplies the destination."""
 

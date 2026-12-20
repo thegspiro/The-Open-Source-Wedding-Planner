@@ -17,6 +17,9 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
 
+### Fixed
+- Wedding JSON import no longer fails with a server error when a row is missing a required field (for example a task without `due_date`): that row is skipped and counted in the import message, and the rest of the file imports. If the database rejects the import, nothing from the file is kept and a plain error is shown
+
 ### Upgrade notes
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
 
