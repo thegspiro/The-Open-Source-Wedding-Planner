@@ -4,6 +4,11 @@ All notable changes to the Wedding Organizer are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
+
 ## [2.10.0] - 2026-04-06 — Enhanced Data Capture & Template Integration
 
 ### Added

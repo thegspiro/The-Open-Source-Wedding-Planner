@@ -1682,6 +1682,19 @@ def ceremony_idea_include(wedding_id, element_id):
         flash(f'{element.name} included!', 'success')
     return safe_redirect(url_for('ceremony_ideas', wedding_id=wedding_id))
 
+
+def _clear_links_to_tasks(task_query):
+    """Clear depends_on_id on every task that points at a task in ``task_query``.
+
+    ``Query.delete()`` bypasses the ORM, so the ``dependent_tasks`` backref
+    never nulls these links, and with SQLite foreign-key checks off the
+    database keeps the dangling id. Call this before a bulk task delete.
+    """
+    doomed_ids = task_query.with_entities(Task.id)
+    Task.query.filter(Task.depends_on_id.in_(doomed_ids)).update(
+        {'depends_on_id': None}, synchronize_session=False)
+
+
 @app.route('/wedding/<int:wedding_id>/ceremony/ideas/<int:element_id>/remove', methods=['POST'])
 @login_required
 def ceremony_idea_remove(wedding_id, element_id):
@@ -1696,7 +1709,9 @@ def ceremony_idea_remove(wedding_id, element_id):
     delete_tasks = request.form.get('delete_tasks') == 'true'
     if delete_tasks:
         # Delete tasks that were auto-generated for this element
-        Task.query.filter_by(wedding_id=wedding_id, assigned_to=f'[{element.name}]').delete()
+        doomed = Task.query.filter_by(wedding_id=wedding_id, assigned_to=f'[{element.name}]')
+        _clear_links_to_tasks(doomed)
+        doomed.delete()
 
     db.session.commit()
     flash(f'{element.name} removed from your ceremony.', 'info')
@@ -3441,7 +3456,9 @@ def generate_milestones(wedding_id):
 @app.route('/wedding/<int:wedding_id>/milestones/clear', methods=['POST'])
 @login_required
 def clear_milestones(wedding_id):
-    Task.query.filter_by(wedding_id=wedding_id, is_milestone=True).delete()
+    doomed = Task.query.filter_by(wedding_id=wedding_id, is_milestone=True)
+    _clear_links_to_tasks(doomed)
+    doomed.delete()
     db.session.commit()
     flash('All milestones cleared.', 'success')
     return redirect(url_for('tasks_view', wedding_id=wedding_id))
