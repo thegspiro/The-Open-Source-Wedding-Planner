@@ -6933,10 +6933,16 @@ def _serialize_date(val):
         return val.isoformat()
     return str(val)
 
-def _serialize_model(obj, exclude=None):
-    """Serialize a SQLAlchemy model to a dict, excluding specified fields."""
+def _serialize_model(obj, exclude=None, keep_id=False):
+    """Serialize a SQLAlchemy model to a dict, excluding specified fields.
+
+    `id` is dropped unless keep_id is set. Only rows that other exported rows
+    point at (tasks, shots, vendors) keep it, so the import can remap links.
+    """
     exclude = set(exclude or [])
-    exclude.update({'id', '_sa_instance_state'})
+    exclude.add('_sa_instance_state')
+    if not keep_id:
+        exclude.add('id')
     result = {}
     for col in obj.__table__.columns:
         if col.name in exclude:
@@ -6958,13 +6964,13 @@ def export_wedding_json(wedding_id):
         'wedding': _serialize_model(wedding, exclude=['id']),
         'people': [_serialize_model(p, exclude=exclude_fk) for p in wedding.people],
         'guests': [_serialize_model(g, exclude=exclude_fk + ['table_id', 'person_id']) for g in wedding.guests],
-        'tasks': [_serialize_model(t, exclude=exclude_fk + ['depends_on_id']) for t in wedding.tasks],
+        'tasks': [_serialize_model(t, exclude=exclude_fk + ['depends_on_id'], keep_id=True) for t in wedding.tasks],
         'vendors': [],
         'bridal_party': [_serialize_model(m, exclude=exclude_fk + ['person_id']) for m in wedding.bridal_party],
         'registry_items': [_serialize_model(r, exclude=exclude_fk) for r in wedding.registry_items],
         'attire': [_serialize_model(a, exclude=exclude_fk + ['person_id']) for a in wedding.attire],
         'songs': [_serialize_model(s, exclude=exclude_fk) for s in wedding.songs],
-        'photo_shots': [_serialize_model(s, exclude=exclude_fk) for s in wedding.photo_shots],
+        'photo_shots': [_serialize_model(s, exclude=exclude_fk, keep_id=True) for s in wedding.photo_shots],
         'floral_items': [_serialize_model(f, exclude=exclude_fk) for f in wedding.floral_items],
         'invitations': [_serialize_model(i, exclude=exclude_fk) for i in wedding.invitations],
         'speeches': [_serialize_model(s, exclude=exclude_fk) for s in wedding.speeches],
@@ -6978,11 +6984,12 @@ def export_wedding_json(wedding_id):
         'guest_groups': [_serialize_model(g, exclude=exclude_fk) for g in wedding.guest_groups],
         'inventory_items': [_serialize_model(i, exclude=exclude_fk + ['bin_id']) for i in wedding.inventory_items],
         'inventory_bins': [_serialize_model(b, exclude=exclude_fk) for b in wedding.inventory_bins],
+        'inspiration_ideas': [_serialize_model(i, exclude=exclude_fk, keep_id=True) for i in wedding.inspiration_ideas],
     }
 
     # Vendors with nested communication log and quotes
     for v in wedding.vendors:
-        vendor_data = _serialize_model(v, exclude=exclude_fk)
+        vendor_data = _serialize_model(v, exclude=exclude_fk, keep_id=True)
         vendor_data['communication_log'] = [_serialize_model(n, exclude=['vendor_id']) for n in v.communication_log]
         data['vendors'].append(vendor_data)
 
@@ -7120,6 +7127,8 @@ def import_wedding_json(wedding_id):
         return bool(val) if val else False
 
     counts = {}
+    # Old id -> new id, so imported ideas can point at the imported rows.
+    id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}
 
     # Import simple list models
     model_map = {
@@ -7190,6 +7199,10 @@ def import_wedding_json(wedding_id):
                     except (ValueError, TypeError):
                         pass
             db.session.add(obj)
+            old_id = item_data.get('id')
+            if key in id_maps and isinstance(old_id, int) and not isinstance(old_id, bool):
+                db.session.flush()
+                id_maps[key][old_id] = obj.id
             count += 1
         counts[key] = count
 
@@ -7216,6 +7229,9 @@ def import_wedding_json(wedding_id):
             vendor.service_date = _parse_date(v_data.get('service_date'))
             db.session.add(vendor)
             db.session.flush()
+            old_id = v_data.get('id')
+            if isinstance(old_id, int) and not isinstance(old_id, bool):
+                id_maps['vendors'][old_id] = vendor.id
             for note_data in v_data.get('communication_log', []):
                 note = VendorNote(vendor_id=vendor.id)
                 for f in ['note_type', 'subject', 'content']:
@@ -7227,13 +7243,54 @@ def import_wedding_json(wedding_id):
             v_count += 1
         counts['vendors'] = v_count
 
+    # Inspiration ideas: URLs are validated, never sanitize_string'd (it
+    # truncates). Links to tasks/shots/vendors follow id_maps or are cleared.
+    ideas_skipped = 0
+    idea_items = data.get('inspiration_ideas') or []
+    if isinstance(idea_items, list) and idea_items:
+        idea_count = 0
+        for idea_data in idea_items:
+            if not isinstance(idea_data, dict):
+                ideas_skipped += 1
+                continue
+            urls = {}
+            for field, require_https in (('link_url', False), ('image_url', True)):
+                raw = idea_data.get(field)
+                try:
+                    urls[field] = validate_external_url(raw, require_https=require_https) if isinstance(raw, str) else ''
+                except ValueError:
+                    urls[field] = ''
+            title = sanitize_string(str(idea_data.get('title') or ''), max_length=200)
+            if not title or not (urls['link_url'] or urls['image_url']):
+                ideas_skipped += 1
+                continue
+            area = idea_data.get('area')
+            refs = {}
+            for field, map_key in (('task_id', 'tasks'), ('photo_shot_id', 'photo_shots'), ('vendor_id', 'vendors')):
+                old_id = idea_data.get(field)
+                refs[field] = id_maps[map_key].get(old_id) if isinstance(old_id, int) and not isinstance(old_id, bool) else None
+            db.session.add(InspirationIdea(
+                wedding_id=wedding_id,
+                title=title,
+                link_url=urls['link_url'] or None,
+                image_url=urls['image_url'] or None,
+                notes=sanitize_string(str(idea_data.get('notes') or ''), max_length=5000) or None,
+                area=area if isinstance(area, str) and area in INSPIRATION_AREA_LABELS else 'other',
+                is_favorite=_safe_bool(idea_data.get('is_favorite')),
+                is_decided=_safe_bool(idea_data.get('is_decided')),
+                **refs,
+            ))
+            idea_count += 1
+        counts['inspiration_ideas'] = idea_count
+
     db.session.commit()
 
     summary_parts = [f'{v} {k.replace("_", " ")}' for k, v in counts.items() if v > 0]
+    skipped_note = f' {ideas_skipped} ideas skipped (invalid links).' if ideas_skipped else ''
     if summary_parts:
-        flash(f'Successfully imported: {", ".join(summary_parts)}.', 'success')
+        flash(f'Successfully imported: {", ".join(summary_parts)}.{skipped_note}', 'success')
     else:
-        flash('No data was imported from the file.', 'warning')
+        flash(f'No data was imported from the file.{skipped_note}', 'warning')
 
     return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
 
