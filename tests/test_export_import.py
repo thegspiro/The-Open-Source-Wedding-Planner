@@ -19,7 +19,8 @@ from io import BytesIO
 from datetime import datetime, timedelta
 
 from models import (db, Wedding, WeddingAccess, Guest, Task, TipItem,
-                    GuestGroup, Vendor, VendorNote, SpeechToast)
+                    GuestGroup, Vendor, VendorNote, SpeechToast, InspirationIdea,
+                    PhotoShot)
 
 
 EXPORT = "/wedding/{wid}/export/full"
@@ -319,6 +320,69 @@ class TestBadUploads:
         assert "No data was imported" in response.get_data(as_text=True)
 
 
+class TestRowsMissingRequiredFields:
+    """A hand-edited or older file can drop a NOT NULL field; that row is
+    skipped, the rest still import, and the user never sees a 500."""
+
+    def test_task_without_due_date_is_skipped_not_a_500(self, app, populated_client,
+                                                        empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "tasks": [{"title": "No due date"},
+                      {"title": "Has due date", "due_date": "2027-05-01T00:00:00"}],
+            "guests": [{"name": "Valid Guest"}],
+        }
+        response = client.post(IMPORT.format(wid=empty_target),
+                               data={"file": (BytesIO(json.dumps(payload).encode()), "p.json")},
+                               content_type="multipart/form-data")
+        assert response.status_code == 302
+        body = client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "1 row could not be imported" in body
+        with app.app_context():
+            assert [t.title for t in Task.query.filter_by(wedding_id=empty_target)] == ["Has due date"]
+            assert Guest.query.filter_by(wedding_id=empty_target).count() == 1
+
+    def test_database_error_rolls_back_and_flashes_safely(self, app, populated_client,
+                                                          empty_target, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+        client, _ = populated_client
+        real_commit = db.session.commit
+
+        def failing_commit():
+            raise IntegrityError("INSERT secret-statement", {"p": "secret-param"}, Exception("x"))
+
+        real_rollback = db.session.rollback
+        rollbacks = []
+
+        def spying_rollback():
+            rollbacks.append(True)
+            real_rollback()
+
+        monkeypatch.setattr(db.session, "commit", failing_commit)
+        monkeypatch.setattr(db.session, "rollback", spying_rollback)
+        # The task is flushed mid-import (to map its id), so it is written to
+        # the open transaction before the commit fails; only an explicit
+        # rollback discards it inside the request.
+        payload = {"export_version": "1.0",
+                   "tasks": [{"id": 7, "title": "Should Not Land",
+                              "due_date": "2027-05-01T00:00:00"}],
+                   "guests": [{"name": "Should Not Land"}]}
+        response = client.post(IMPORT.format(wid=empty_target),
+                               data={"file": (BytesIO(json.dumps(payload).encode()), "p.json")},
+                               content_type="multipart/form-data")
+        monkeypatch.setattr(db.session, "commit", real_commit)
+        monkeypatch.setattr(db.session, "rollback", real_rollback)
+        assert rollbacks, "the import must roll back its own transaction on a database error"
+        assert response.status_code == 302
+        body = client.get(response.headers["Location"]).get_data(as_text=True)
+        assert "The import could not be completed" in body
+        assert "secret" not in body
+        with app.app_context():
+            assert Guest.query.filter_by(wedding_id=empty_target).count() == 0
+            assert Task.query.filter_by(wedding_id=empty_target).count() == 0
+
+
 class TestImportCannotBeAimedElsewhere:
     """The file supplies content; the URL supplies the destination."""
 
@@ -399,3 +463,182 @@ class TestKnownAsymmetry:
             assert target.budget is None
             assert target.honeymoon is None
             assert len(target.people) == 0
+
+
+class TestInspirationExportImport:
+    """Ideas survive the trip, with their shot/vendor/task links remapped."""
+
+    def _export(self, client, wedding_id):
+        return json.loads(client.get(EXPORT.format(wid=wedding_id)).get_data(as_text=True))
+
+    def test_export_includes_inspiration_ideas(self, populated_client):
+        client, populated = populated_client
+        data = self._export(client, populated["wedding_id"])
+        ideas = {i["title"]: i for i in data["inspiration_ideas"]}
+        assert set(ideas) == {"Grandparents portrait", "Wild meadow bouquet"}
+        linked = ideas["Grandparents portrait"]
+        assert linked["photo_shot_id"] == populated["shot_id"]
+        assert linked["vendor_id"] == populated["vendor_id"]
+        assert isinstance(linked["task_id"], int)
+        assert "wedding_id" not in linked
+
+    def test_export_includes_source_ids(self, populated_client):
+        client, populated = populated_client
+        data = self._export(client, populated["wedding_id"])
+        for key in ("tasks", "photo_shots", "vendors"):
+            assert data[key], f"the fixture has {key}"
+            for entry in data[key]:
+                assert isinstance(entry.get("id"), int), key
+        assert data["guests"]
+        for guest in data["guests"]:
+            assert "id" not in guest
+
+    def test_import_file_without_ids_clears_references(self, app, populated_client,
+                                                       empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "tasks": [{"title": "Book DJ", "due_date": "2027-05-01T00:00:00"}],
+            "photo_shots": [{"description": "Grandparents"}],
+            "vendors": [{"business_name": "Snap Studio", "category": "photographer"}],
+            "inspiration_ideas": [{"title": "Linked idea", "area": "photography",
+                                   "link_url": "https://pin.it/abc123",
+                                   "task_id": 1, "photo_shot_id": 1, "vendor_id": 1}],
+        }
+        response = upload(client, empty_target, payload)
+        assert response.status_code == 200
+        with app.app_context():
+            idea = InspirationIdea.query.filter_by(wedding_id=empty_target).one()
+            assert idea.title == "Linked idea"
+            assert idea.task_id is None
+            assert idea.photo_shot_id is None
+            assert idea.vendor_id is None
+
+    def test_round_trip_remaps_references(self, app, populated_client, empty_target):
+        client, populated = populated_client
+        with app.app_context():
+            source = db.session.get(InspirationIdea, populated["idea_ids"][0])
+            expected = (source.photo_shot.description, source.vendor.business_name,
+                        source.task.title)
+        payload = client.get(EXPORT.format(wid=populated["wedding_id"])).get_data()
+        response = upload(client, empty_target, payload)
+        assert "inspiration ideas" in response.get_data(as_text=True)
+
+        with app.app_context():
+            ideas = InspirationIdea.query.filter_by(wedding_id=empty_target).all()
+            assert len(ideas) == 2
+            idea = next(i for i in ideas if i.title == "Grandparents portrait")
+            assert idea.image_url == "https://i.pinimg.com/736x/aa/bb/cc.jpg"
+            assert idea.link_url == "https://pin.it/abc123"
+            assert idea.area == "photography"
+            assert idea.photo_shot.wedding_id == empty_target
+            assert idea.vendor.wedding_id == empty_target
+            assert idea.task.wedding_id == empty_target
+            assert (idea.photo_shot.description, idea.vendor.business_name,
+                    idea.task.title) == expected
+            bare = next(i for i in ideas if i.title == "Wild meadow bouquet")
+            assert bare.photo_shot_id is None and bare.vendor_id is None
+
+    def test_import_rejects_javascript_urls(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": "Evil", "link_url": "javascript:alert(1)"},
+                {"title": "Fine", "link_url": "https://example.com/fine", "area": ["x"],
+                 "image_url": "http://example.com/not-https.jpg"},
+            ],
+        }
+        response = upload(client, empty_target, payload)
+        body = response.get_data(as_text=True)
+        assert "1 idea could not be imported" in body
+        with app.app_context():
+            assert InspirationIdea.query.filter_by(title="Evil").count() == 0
+            fine = InspirationIdea.query.filter_by(wedding_id=empty_target,
+                                                   title="Fine").one()
+            assert fine.image_url is None
+            assert fine.area == "other"
+
+    def test_import_old_file_without_key(self, app, populated_client, empty_target):
+        client, populated = populated_client
+        data = self._export(client, populated["wedding_id"])
+        del data["inspiration_ideas"]
+        for key in ("tasks", "photo_shots", "vendors"):
+            for entry in data[key]:
+                entry.pop("id", None)
+        with app.app_context():
+            before = InspirationIdea.query.count()
+        response = upload(client, empty_target, data)
+        assert "Successfully imported" in response.get_data(as_text=True)
+        with app.app_context():
+            assert InspirationIdea.query.count() == before
+            assert Task.query.filter_by(wedding_id=empty_target).count() == 2
+            assert PhotoShot.query.filter_by(wedding_id=empty_target).count() == 1
+            assert Vendor.query.filter_by(wedding_id=empty_target).count() == 1
+
+    def test_import_unmapped_reference_is_cleared(self, app, populated_client,
+                                                  empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "photo_shots": [{"id": 5, "description": "Rings"}],
+            "inspiration_ideas": [{"title": "Ring shot", "link_url": "https://example.com/r",
+                                   "photo_shot_id": 99999, "is_favorite": "true"}],
+        }
+        upload(client, empty_target, payload)
+        with app.app_context():
+            idea = InspirationIdea.query.filter_by(wedding_id=empty_target).one()
+            assert idea.photo_shot_id is None
+            assert idea.is_favorite is True
+
+    def test_import_keeps_idea_timestamps(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        with app.app_context():
+            for title in ("Newer one", "Newer two"):
+                db.session.add(InspirationIdea(wedding_id=empty_target, title=title,
+                                               area="flowers", link_url="https://example.com/n"))
+            db.session.commit()
+        old = "2024-03-01T09:30:00"
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": "Old favourite", "area": "flowers", "link_url": "https://example.com/o",
+                 "created_at": old, "updated_at": "2024-03-02T10:00:00.500000"},
+                {"title": "Future dated", "area": "flowers", "link_url": "https://example.com/f",
+                 "created_at": "2999-01-01T00:00:00"},
+                {"title": "Garbage dated", "area": "flowers", "link_url": "https://example.com/g",
+                 "created_at": "not a date", "updated_at": 12345},
+            ],
+        }
+        before = datetime.utcnow() - timedelta(seconds=5)
+        upload(client, empty_target, payload)
+        with app.app_context():
+            from app import _ideas_for_page
+            ideas = {i.title: i for i in InspirationIdea.query.filter_by(wedding_id=empty_target)}
+            assert ideas["Old favourite"].created_at == datetime(2024, 3, 1, 9, 30)
+            assert ideas["Old favourite"].updated_at == datetime(2024, 3, 2, 10, 0, 0, 500000)
+            for title in ("Future dated", "Garbage dated"):
+                assert before <= ideas[title].created_at <= datetime.utcnow(), title
+                assert ideas[title].updated_at is not None
+            wedding = db.session.get(Wedding, empty_target)
+            shown, total = _ideas_for_page(wedding, "flowers_view")
+            assert total == 5
+            assert shown[-1].title == "Old favourite"
+            assert {i.title for i in shown[:2]} <= {"Newer one", "Newer two", "Future dated",
+                                                   "Garbage dated"}
+
+    def test_import_skips_idea_with_non_string_title(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": ["list"], "link_url": "https://example.com/a"},
+                {"title": 42, "link_url": "https://example.com/b"},
+                {"title": "Kept", "link_url": "https://example.com/c"},
+            ],
+        }
+        body = upload(client, empty_target, payload).get_data(as_text=True)
+        assert "2 ideas could not be imported" in body
+        with app.app_context():
+            titles = [i.title for i in InspirationIdea.query.filter_by(wedding_id=empty_target)]
+            assert titles == ["Kept"]

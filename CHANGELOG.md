@@ -4,6 +4,30 @@ All notable changes to the Wedding Organizer are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Inspiration board** (`/wedding/<id>/inspiration`): save ideas with a title, link, optional externally hosted image, notes and area; filter by area, favorites and decided; add, edit and delete
+- **Saved inspiration** section (up to 6 ideas, favorites first) on the matching module pages
+- **Per-pose references** on the photo shot list: attach or detach an idea; printouts and the shot-list PDF show link text, not pictures
+- Shot list CSV export has a trailing `Reference links` column
+- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
+
+### Security
+- Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
+- Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
+
+### Fixed
+- Wedding JSON import no longer fails with a server error when a row is missing a required field (for example a task without `due_date`): that row is skipped and counted in the import message, and the rest of the file imports. If the database rejects the import, nothing from the file is kept and a plain error is shown
+
+### Upgrade notes
+- Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
+
+### Fixed
+- **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
+
+---
+
 ## [2.10.0] - 2026-04-06 — Enhanced Data Capture & Template Integration
 
 ### Added

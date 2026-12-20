@@ -14,8 +14,9 @@ import re
 import secrets
 import time
 from functools import wraps
+from urllib.parse import urlsplit
 
-from flask import abort, request, session
+from flask import abort, g, request, session
 
 
 # ============================================
@@ -197,12 +198,13 @@ def init_security_headers(app):
         response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
 
         # Content Security Policy - restrict resource loading
+        img_src = "img-src 'self' data: https:; " if g.get('allow_external_images') else "img-src 'self' data:; "
         csp = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "
-            "img-src 'self' data:; "
+            + img_src +
             "frame-ancestors 'none';"
         )
         response.headers['Content-Security-Policy'] = csp
@@ -246,6 +248,52 @@ def sanitize_string(value, max_length=500):
     if len(value) > max_length:
         value = value[:max_length]
     return value
+
+
+def validate_external_url(value, *, require_https=False, max_length=2000):
+    """Validate a user-pasted http(s) URL. Returns the stripped URL, or ''
+    when empty. Raises ValueError with a user-facing message when invalid.
+
+    Deliberately does not truncate (unlike sanitize_string).
+    """
+    if value is None:
+        return ''
+    value = str(value).strip()
+    if not value:
+        return ''
+    if len(value) > max_length:
+        raise ValueError("That link is too long (%d characters max)." % max_length)
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in value):
+        raise ValueError("That doesn't look like a valid web address.")
+    try:
+        parts = urlsplit(value)
+        scheme = parts.scheme.lower()
+        host = parts.hostname
+        has_credentials = parts.username is not None or parts.password is not None
+        parts.port  # noqa: B018 - raises ValueError on a malformed port
+    except ValueError:
+        raise ValueError("That doesn't look like a valid web address.") from None
+    if require_https:
+        if scheme != 'https':
+            raise ValueError("Image addresses must start with https://.")
+    elif scheme not in ('http', 'https'):
+        raise ValueError("Links must start with http:// or https://.")
+    if not host or has_credentials:
+        raise ValueError("That doesn't look like a valid web address.")
+    return value
+
+
+def url_host(url):
+    """Return the lower-cased hostname of a URL without a leading 'www.',
+    or '' if it cannot be determined."""
+    if not url:
+        return ''
+    try:
+        host = urlsplit(str(url).strip()).hostname or ''
+    except ValueError:
+        return ''
+    host = host.lower()
+    return host[4:] if host.startswith('www.') else host
 
 
 def validate_email(email):
