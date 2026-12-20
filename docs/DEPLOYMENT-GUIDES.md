@@ -335,6 +335,8 @@ metadata:
   namespace: wedding
 type: Opaque
 stringData:
+  # Replace with the output of: openssl rand -hex 32
+  # (the app refuses to start with this placeholder)
   SECRET_KEY: "your-generated-secret-key-here"
 
 ---
@@ -697,8 +699,8 @@ volumes:
 ```
 
 ```bash
-# Create the secret
-echo "your-secret-key" | docker secret create secret_key -
+# Create the secret from a newly generated random key
+openssl rand -hex 32 | docker secret create secret_key -
 
 # Deploy the stack
 docker stack deploy -c docker-stack.yml wedding

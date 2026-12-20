@@ -18,9 +18,9 @@ All notable changes to the Wedding Organizer are documented in this file.
 ### Security
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
-- **The app refuses to start under gunicorn (the Docker image) when `SECRET_KEY` is unset or one of the keys published in this repository** (`.env.example`, `docker-compose.yml`'s fallback, the Unraid template's old `change-me-to-a-random-string`, the built-in development key). Anyone can read those keys, so sessions signed with them could be forged. `python app.py`, `flask db` commands and tests still only warn
+- **The app refuses to start under gunicorn (the Docker image) when `SECRET_KEY` is unset or one of the keys published in this repository** (`.env.example`, `docker-compose.yml`'s fallback, the Unraid template's old `change-me-to-a-random-string`, the built-in development key, and the placeholders in the Swarm and Kubernetes guides). Anyone can read those keys, so sessions signed with them could be forged. `python app.py`, `flask db` commands and tests still only warn
 - **Unraid template**: `SECRET_KEY` no longer has a prefilled value; it is required and masked
-- **`SECRET_KEY_FILE` is now read** when `SECRET_KEY` is unset, as the Docker Swarm guide already documented. Before, the app ignored it and the documented Swarm stack ran with the built-in development key
+- **`SECRET_KEY_FILE` is now read** when `SECRET_KEY` is unset, empty or an example value (as `docker-compose.yml` fills in), as the Docker Swarm guide already documented. Before, the app ignored it and the documented Swarm stack ran with the built-in development key
 
 ### Fixed
 - Wedding JSON import no longer fails with a server error when a row is missing a required field (for example a task without `due_date`): that row is skipped and counted in the import message, and the rest of the file imports. If the database rejects the import, nothing from the file is kept and a plain error is shown

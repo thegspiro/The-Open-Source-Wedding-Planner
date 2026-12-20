@@ -65,18 +65,22 @@ KNOWN_DEFAULT_SECRET_KEYS = frozenset({
     'your-secret-key-change-in-production',
     'change-me-to-a-random-secret-key',
     'change-me-to-a-random-string',
+    'your-secret-key',
+    'your-generated-secret-key-here',
 })
 
 
 def resolve_secret_key(environ):
     """Return SECRET_KEY, or else the contents of the file SECRET_KEY_FILE names.
 
-    SECRET_KEY_FILE is for Docker secrets (/run/secrets/...). A file that is
-    set but cannot be read stops the app everywhere, since that is always a
-    deployment mistake; its contents are never logged.
+    SECRET_KEY_FILE is for Docker secrets (/run/secrets/...). It is used when
+    SECRET_KEY is unset, blank or a published example, because
+    docker-compose.yml fills in an example whenever SECRET_KEY is not set.
+    A file that is set but cannot be read stops the app everywhere, since
+    that is always a deployment mistake; its contents are never logged.
     """
     path = environ.get('SECRET_KEY_FILE')
-    if not environ.get('SECRET_KEY') and path:
+    if path and (environ.get('SECRET_KEY') or '').strip() in KNOWN_DEFAULT_SECRET_KEYS:
         try:
             with open(path, encoding='utf-8') as secret_file:
                 return secret_file.read().strip()

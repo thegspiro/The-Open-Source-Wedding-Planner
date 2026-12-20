@@ -64,7 +64,7 @@ cp .env.example .env
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SECRET_KEY` | Flask session signing key. Required: the container will not start with an example value | none |
-| `SECRET_KEY_FILE` | Path to a file holding the key, for Docker secrets (for example `/run/secrets/secret_key`). Used only when `SECRET_KEY` is unset or empty; surrounding whitespace is stripped, and an unreadable file stops the app | none |
+| `SECRET_KEY_FILE` | Path to a file holding the key, for Docker secrets (for example `/run/secrets/secret_key`). Used when `SECRET_KEY` is unset, empty or an example value (such as `docker-compose.yml`'s fallback); surrounding whitespace is stripped, and an unreadable file stops the app | none |
 
 ### Optional: Email (SMTP)
 

@@ -56,6 +56,14 @@ def test_secret_key_wins_over_secret_key_file(tmp_path):
     assert resolve_secret_key({'SECRET_KEY': REAL_KEY, 'SECRET_KEY_FILE': str(secret)}) == REAL_KEY
 
 
+@pytest.mark.parametrize('placeholder', ['your-secret-key-change-in-production', '', 'dev-secret-key-change-in-production'])
+def test_secret_key_file_wins_over_an_example_secret_key(tmp_path, placeholder):
+    """docker-compose.yml sets SECRET_KEY to its example whenever .env leaves it out."""
+    secret = tmp_path / 'secret_key'
+    secret.write_text(REAL_KEY + '\n')
+    assert resolve_secret_key({'SECRET_KEY': placeholder, 'SECRET_KEY_FILE': str(secret)}) == REAL_KEY
+
+
 def test_without_either_the_development_default_is_used():
     assert resolve_secret_key({}) == 'dev-secret-key-change-in-production'
 
@@ -84,6 +92,9 @@ def test_every_key_published_in_the_repository_is_known():
     published |= set(re.findall(r'^SECRET_KEY=(.*)$', (ROOT / '.env.example').read_text(), re.M))
     published |= set(re.findall(r'SECRET_KEY:-([^}]*)\}', (ROOT / 'docker-compose.yml').read_text()))
     published |= set(re.findall(r"environ\.get\('SECRET_KEY', '([^']*)'\)", (ROOT / 'app.py').read_text()))
+    guides = (ROOT / 'docs' / 'DEPLOYMENT-GUIDES.md').read_text()
+    published |= set(re.findall(r'SECRET_KEY: *"([^"]*)"', guides))
+    published |= set(re.findall(r'echo +"([^"]*)" *\| *docker secret create', guides))
     published.add('change-me-to-a-random-string')  # the Unraid template's former default
     assert published
     assert published <= KNOWN_DEFAULT_SECRET_KEYS
@@ -97,6 +108,7 @@ def test_every_key_published_in_the_repository_is_known():
     (REAL_KEY, None, True),
     (None, REAL_KEY + '\n', True),
     (None, 'dev-secret-key-change-in-production\n', False),
+    ('your-secret-key-change-in-production', REAL_KEY, True),  # Compose's fallback plus a secret file
 ])
 def test_gunicorn_as_the_image_runs_it(tmp_path, key, key_file, starts):
     """Start gunicorn with --preload, as the Dockerfile does."""
