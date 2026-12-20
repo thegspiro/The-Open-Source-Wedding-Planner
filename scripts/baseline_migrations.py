@@ -31,8 +31,8 @@ Usage (stop the app first, so nothing writes while it checks):
     python scripts/baseline_migrations.py --dry-run  # check only
 
 In Docker:
-    docker compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer \\
-        python scripts/baseline_migrations.py
+    docker compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 \\
+        wedding-organizer python scripts/baseline_migrations.py
 
 Exit status: 0 recorded, already had migration history, or no tables yet;
 1 no revision could be proven safe; 2 could not run (database missing, not
@@ -52,8 +52,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 # Importing the app must not touch the schema: create_all() at import is
-# exactly what put the database in this state.
+# exactly what put the database in this state. Nor may it start the reminder
+# thread, which would process due reminders against the live database and
+# every scratch copy.
 os.environ["SKIP_DB_CREATE_ALL"] = "1"
+os.environ["SKIP_REMINDER_THREAD"] = "1"
 
 RESULT_MARKER = "BASELINE-RESULT-JSON:"
 VERSION_TABLE = "alembic_version"
@@ -152,6 +155,7 @@ def run_child(database_path, *args):
     env = dict(os.environ)
     env["DATABASE_URL"] = "sqlite:///" + database_path
     env["SKIP_DB_CREATE_ALL"] = "1"
+    env["SKIP_REMINDER_THREAD"] = "1"
     env.setdefault("SECRET_KEY", "migration-baseline")
     result = subprocess.run(
         [sys.executable, os.path.abspath(__file__), *args],

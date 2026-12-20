@@ -131,6 +131,33 @@ class TestDatabaseCreatedByStartup:
         assert conn.execute("SELECT COUNT(*) FROM user").fetchone()[0] == 1
         conn.close()
 
+    def test_does_not_run_reminders_against_any_database(self, tmp_path):
+        """Importing the app starts the reminder thread, which emails due tasks.
+
+        The tool imports the app for the live database and for every scratch
+        copy. It must not process reminders in any of them: on a copy a sent
+        reminder is never recorded, so the live app would send it again.
+        """
+        db = tmp_path / "live.db"
+        start_app(db)
+        conn = sqlite3.connect(db)
+        conn.execute(
+            "INSERT INTO wedding (id, couple_names, wedding_date, email) "
+            "VALUES (1, 'A & B', '2030-01-01 00:00:00', 'couple@example.com')")
+        conn.execute(
+            "INSERT INTO task (wedding_id, title, due_date, completed, reminder_sent) "
+            "VALUES (1, 'Due now', '2000-01-01 00:00:00', 0, 0)")
+        conn.commit()
+        conn.close()
+
+        result = baseline(db, "--dry-run")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Error checking reminders" not in result.stderr
+        assert "Reminder sent" not in result.stderr
+        conn = sqlite3.connect(db)
+        assert conn.execute("SELECT reminder_sent FROM task").fetchone()[0] == 0
+        conn.close()
+
     def test_dry_run_records_nothing(self, tmp_path):
         db = tmp_path / "live.db"
         start_app(db)

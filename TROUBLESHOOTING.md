@@ -18,12 +18,12 @@ Common issues, edge cases, and their solutions.
 # Option A: Apply migrations (preserves all data)
 docker-compose stop
 ./scripts/backup.sh
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer python scripts/baseline_migrations.py
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer flask db upgrade
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer python scripts/baseline_migrations.py
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer flask db upgrade
 docker-compose up -d
 ```
 
-Without Docker, run the same two commands directly: `SKIP_DB_CREATE_ALL=1 python scripts/baseline_migrations.py`, then `SKIP_DB_CREATE_ALL=1 flask db upgrade`.
+Without Docker, run the same two commands directly: `SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 python scripts/baseline_migrations.py`, then `SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 flask db upgrade`.
 
 ```bash
 # Option B: Delete and recreate (loses all data)
@@ -42,8 +42,8 @@ docker-compose restart
 **Fix:** Stop the app, back up the database, and record the matching revision with the baseline tool, then upgrade:
 
 ```bash
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer python scripts/baseline_migrations.py
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer flask db upgrade
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer python scripts/baseline_migrations.py
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer flask db upgrade
 ```
 
 Add `--dry-run` to the first command to see what it would record without recording it. If it reports "No revision could be proven safe", it changed nothing; see [INSTALL.md → Updating](INSTALL.md#updating).

@@ -227,10 +227,10 @@ docker-compose stop
 ./scripts/backup.sh
 
 # Record migration history if the database has none (does nothing otherwise)
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer python scripts/baseline_migrations.py
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer python scripts/baseline_migrations.py
 
 # Apply schema changes, then start the new version
-docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer flask db upgrade
+docker-compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer flask db upgrade
 docker-compose up -d
 ```
 
@@ -244,13 +244,13 @@ pip install -r requirements.txt
 ./scripts/backup.sh
 
 # Record migration history if the database has none, then apply schema changes
-SKIP_DB_CREATE_ALL=1 python scripts/baseline_migrations.py
-SKIP_DB_CREATE_ALL=1 flask db upgrade
+SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 python scripts/baseline_migrations.py
+SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 flask db upgrade
 
 # Start the application
 ```
 
-**Why this order:** the app runs `db.create_all()` every time it starts. That creates new tables but never adds columns to existing ones, and it records nothing about migrations. Migrations therefore run before the new version starts, with `SKIP_DB_CREATE_ALL=1` so that importing the app doesn't create the very tables a migration is about to create.
+**Why this order:** the app runs `db.create_all()` every time it starts. That creates new tables but never adds columns to existing ones, and it records nothing about migrations. Migrations therefore run before the new version starts, with `SKIP_DB_CREATE_ALL=1` so that importing the app doesn't create the very tables a migration is about to create. `SKIP_REMINDER_THREAD=1` stops these one-off commands from starting the background reminder sender, which otherwise processes due reminders as soon as the app is imported.
 
 **Why the baseline step:** a database that has only ever been set up by the app's startup has no migration history, so `flask db upgrade` would start again from the first migration and fail with `table ... already exists`. `scripts/baseline_migrations.py` tests each migration revision on a copy of the database. It records the oldest one from which `flask db upgrade` succeeds, produces the current schema and keeps every row. Apart from that one record, it never writes to the database. If the database already has migration history it does nothing.
 
