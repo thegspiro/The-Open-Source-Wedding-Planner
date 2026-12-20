@@ -235,7 +235,12 @@ class TestEdit:
         # The form never renders the idea's picture, so it keeps the strict policy.
         assert "img-src 'self' data:;" in resp.headers["Content-Security-Policy"]
 
-    def test_moving_idea_out_of_photography_clears_its_shot(self, app, populated_client):
+    SHOT_NEEDS_PHOTOGRAPHY = ("Only Photography ideas can be attached to a photo shot. "
+                              "Set the area to Photography, or set Photo shot to None.")
+
+    def test_moving_idea_out_of_photography_with_shot_still_chosen_is_refused(
+            self, app, populated_client):
+        """Nothing is dropped silently: the user must choose between the two."""
         client, populated = populated_client
         wid = populated["wedding_id"]
         idea_id = populated["idea_ids"][0]
@@ -243,11 +248,38 @@ class TestEdit:
             "title": "Grandparents portrait", "link_url": "https://pin.it/abc123",
             "area": "flowers", "photo_shot_id": str(populated["shot_id"]),
         })
+        assert resp.status_code == 200
+        assert self.SHOT_NEEDS_PHOTOGRAPHY in unescape(resp.get_data(as_text=True))
+        with app.app_context():
+            idea = db.session.get(InspirationIdea, idea_id)
+            assert idea.area == "photography"
+            assert idea.photo_shot_id == populated["shot_id"]
+
+    def test_moving_idea_out_of_photography_after_clearing_its_shot(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        idea_id = populated["idea_ids"][0]
+        resp = client.post(f"/wedding/{wid}/inspiration/{idea_id}/edit", data={
+            "title": "Grandparents portrait", "link_url": "https://pin.it/abc123",
+            "area": "flowers", "photo_shot_id": "",
+        })
         assert resp.status_code == 302
         with app.app_context():
             idea = db.session.get(InspirationIdea, idea_id)
             assert idea.area == "flowers"
             assert idea.photo_shot_id is None
+
+    def test_adding_non_photography_idea_with_a_shot_is_refused(self, app, populated_client):
+        client, populated = populated_client
+        wid = populated["wedding_id"]
+        resp = client.post(f"/wedding/{wid}/inspiration/add", data={
+            "title": "Bouquet close-up", "link_url": "https://example.com/bouquet",
+            "area": "other", "photo_shot_id": str(populated["shot_id"]),
+        })
+        assert resp.status_code == 200
+        assert self.SHOT_NEEDS_PHOTOGRAPHY in unescape(resp.get_data(as_text=True))
+        with app.app_context():
+            assert InspirationIdea.query.filter_by(title="Bouquet close-up").count() == 0
 
     def test_title_with_control_characters_is_rejected(self, app, populated_client):
         client, populated = populated_client

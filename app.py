@@ -3224,10 +3224,12 @@ def _parse_idea_form(form, wedding_id):
         else:
             values[field] = entity_id
 
-    # Only photography ideas sit on the shot list; moving one elsewhere
-    # takes it off its shot.
-    if values['area'] != 'photography':
-        values['photo_shot_id'] = None
+    # Only photography ideas sit on the shot list. A shot chosen for any other
+    # area is refused rather than dropped, so moving an idea out of
+    # Photography means also setting its shot to None, on purpose.
+    if values['area'] != 'photography' and values['photo_shot_id'] is not None:
+        errors.append('Only Photography ideas can be attached to a photo shot. '
+                      'Set the area to Photography, or set Photo shot to None.')
 
     return values, errors
 
