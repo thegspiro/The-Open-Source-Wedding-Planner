@@ -13,6 +13,8 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Shot list CSV export has a trailing `Reference links` column
 - Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (older files import ideas with those links cleared)
 
+- **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
+
 ### Security
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
@@ -21,6 +23,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
 
 ### Fixed
+- **Unraid template**: pointed at a Docker Hub image that was never published, so installs failed at the pull. It now uses the GHCR image. Updating a template install does not migrate the database by itself; see the Unraid update steps in docs/DEPLOYMENT-GUIDES.md.
 - **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
 
 ---

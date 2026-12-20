@@ -1,11 +1,11 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>TheOpenSourceWeddingPlanner</Name>
-  <Repository>thegspiro/the-open-source-wedding-planner</Repository>
-  <Registry>https://hub.docker.com/r/thegspiro/the-open-source-wedding-planner</Registry>
+  <Repository>ghcr.io/thegspiro/the-open-source-wedding-planner</Repository>
+  <Registry>https://github.com/thegspiro/The-Open-Source-Wedding-Planner/pkgs/container/the-open-source-wedding-planner</Registry>
   <Branch>
     <Tag>latest</Tag>
-    <TagDescription>Latest stable release</TagDescription>
+    <TagDescription>Latest build of the main branch</TagDescription>
   </Branch>
   <Network>bridge</Network>
   <WebUI>http://[IP]:[PORT:4345]</WebUI>
