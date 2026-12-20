@@ -10,6 +10,7 @@ rollback logic runs against real files without Docker or the network.
 
 import fcntl
 import os
+import re
 import shutil
 import signal
 import stat
@@ -58,7 +59,16 @@ pytestmark = pytest.mark.skipif(
 FAKE_DOCKER = r"""#!/bin/sh
 printf '%s\n' "$*" >>"$STUB_STATE/calls"
 count() { n=$(cat "$STUB_STATE/$1" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$STUB_STATE/$1"; echo "$n"; }
-[ "$1" = rm ] && exit 0
+if [ "$1" = rm ]; then
+    case "$*" in
+        *orphan1*) kill "$(cat "$STUB_STATE/oneoff")" 2>/dev/null; rm -f "$STUB_STATE/oneoff" ;;
+    esac
+    exit 0
+fi
+if [ "$1" = ps ]; then
+    [ -f "$STUB_STATE/oneoff" ] && echo orphan1
+    exit 0
+fi
 if [ "$1" = inspect ]; then
     case "$3" in
         *Mounts*)
@@ -107,8 +117,11 @@ case "$2" in
                 exit 0 ;;
             *baseline_migrations.py*) exit "${STUB_BASELINE_RC:-0}" ;;
         esac
+        # A one-off container: it keeps running if this run is killed.
+        echo "$$" >"$STUB_STATE/oneoff"
         sleep "${STUB_MIGRATE_SLEEP:-0}"
         printf ' migrated' >>"${STUB_DB_FILE:-instance/wedding_organizer.db}"
+        rm -f "$STUB_STATE/oneoff"
         if [ -n "${STUB_LEAVE_JOURNAL:-}" ]; then
             printf 'hot journal' >"${STUB_DB_FILE:-instance/wedding_organizer.db}-journal"
             if [ -n "${STUB_JOURNAL_MODE:-}" ]; then
@@ -209,8 +222,16 @@ def deployment(tmp_path, monkeypatch):
             return _git(deploy, "rev-parse", "HEAD")
 
         @staticmethod
-        def docker_calls():
+        def raw_docker_calls():
             return (state / "calls").read_text().splitlines()
+
+        @staticmethod
+        def docker_calls():
+            """The calls, without the one-off label (its value depends on the path)."""
+            return [re.sub(r"--label \S+ ", "", c) for c in Deployment.raw_docker_calls()]
+
+        stub_state = state
+        bin_path = bin_dir
 
         @staticmethod
         def run():
@@ -401,6 +422,47 @@ class TestFindsTheRealDatabase:
 
 
 class TestRollback:
+
+    def test_failed_reset_before_stop_keeps_the_recovery_record(self, deployment, monkeypatch):
+        """If the code cannot be put back, the next run must, not skip the update."""
+        old = deployment.head()
+        real_git = shutil.which("git")
+        fake_git = deployment.bin_path / "git"
+        fake_git.write_text(
+            "#!/bin/sh\n"
+            '[ "$1" = reset ] && exit 1\n'
+            f'exec "{real_git}" "$@"\n'
+        )
+        fake_git.chmod(0o755)
+        monkeypatch.setenv("STUB_BUILD_RC", "1")
+        new = deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "next run will finish putting it back" in result.stdout
+        assert deployment.state_file.exists()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+        fake_git.unlink()
+        monkeypatch.delenv("STUB_BUILD_RC")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.head() == old
+        assert not deployment.state_file.exists()
+        assert deployment.failed_file.read_text().strip() == new
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
+    def test_database_this_user_cannot_write_is_not_updated(self, deployment):
+        """A rollback could not restore it, so nothing may start."""
+        before = deployment.head()
+        deployment.db.chmod(0o444)
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "could not be rolled back" in result.stdout
+        assert deployment.head() == before
+        assert not _ran(deployment.docker_calls(), "compose build")
+        assert not deployment.state_file.exists()
+        assert not deployment.failed_file.exists()
 
     def test_build_failure_keeps_old_version_running(self, deployment, monkeypatch):
         before = deployment.head()
@@ -678,6 +740,41 @@ class TestInterruption:
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert _lifecycle(deployment.docker_calls())[-1] == "compose up -d wedding-organizer"
         assert not deployment.state_file.exists()
+
+    def test_migration_left_running_by_a_killed_run_is_removed(self, deployment, monkeypatch):
+        """compose stop ignores one-off containers; the restore must not race one."""
+        before = deployment.head()
+        deployment.push_commit()
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        monkeypatch.setenv("STUB_MIGRATE_SLEEP", "3")
+        # No pipes: the orphaned migration would hold them open.
+        proc = subprocess.Popen(
+            ["sh", str(deployment.script)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        oneoff = deployment.stub_state / "oneoff"
+        deadline = time.time() + 30
+        while not (_ran(deployment.docker_calls(), UPGRADE_CALL) and oneoff.exists()):
+            assert time.time() < deadline, "migration never started"
+            time.sleep(0.05)
+        proc.kill()  # the script only; its migration keeps running
+        proc.wait(timeout=10)
+        assert oneoff.exists(), "the migration should still be running"
+
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "Removing one-off containers" in result.stdout
+        time.sleep(4)  # past the point where the migration would have written
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert deployment.head() == before
+        assert not deployment.state_file.exists()
+
+    def test_one_off_containers_carry_the_label(self, deployment):
+        deployment.push_commit()
+        assert deployment.run().returncode == 0
+        runs = [c for c in deployment.raw_docker_calls() if c.startswith("compose run")]
+        assert len(runs) == 4
+        assert all(re.search(r"--label org\.wedding-organizer\.auto-update=\d+ ", c) for c in runs)
 
     def test_next_run_finishes_a_killed_update(self, deployment):
         """kill -9 or power loss leaves the state file; the next run rolls back."""

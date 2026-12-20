@@ -51,6 +51,9 @@ CONTAINER_INSTANCE_DIR=/app/instance
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 REPO_DIR=$(dirname -- "$SCRIPT_DIR")
+# Every one-off container this script starts carries this label, unique to
+# this checkout, so a later run can find one that outlived a killed run.
+ONEOFF_LABEL="org.wedding-organizer.auto-update=$(printf '%s' "$REPO_DIR" | cksum | cut -d ' ' -f 1)"
 
 BACKUP_DIR=${AUTO_UPDATE_BACKUP_DIR:-backups}
 LOG_FILE=${AUTO_UPDATE_LOG:-logs/auto-update.log}
@@ -68,6 +71,7 @@ RECLAIM_HELD=0
 RETRY=''
 UPDATING=0
 ROLLING_BACK=0
+NEW_IMAGE_BUILT=0
 OLD_REV=''
 NEW_REV=''
 DB_FILE=''
@@ -224,6 +228,24 @@ app_is_running() {
     [ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null)" = true ]
 }
 
+# Remove this checkout's one-off containers. "compose stop" leaves one-off
+# containers alone, and a migration whose run was killed keeps running in
+# one: it must be gone before the database is restored under it.
+stop_one_offs() {
+    if ! ids=$(docker ps -aq --filter "label=$ONEOFF_LABEL"); then
+        log ERROR "Could not list this script's one-off containers."
+        return 1
+    fi
+    [ -n "$ids" ] || return 0
+    log WARN "Removing one-off containers left by an earlier run: $(printf '%s' "$ids" | tr '\n' ' ')"
+    # shellcheck disable=SC2086  # one container ID per word
+    run_logged docker rm -f $ids
+    if ! ids=$(docker ps -aq --filter "label=$ONEOFF_LABEL") || [ -n "$ids" ]; then
+        log ERROR "One-off containers of an earlier run could not be removed."
+        return 1
+    fi
+}
+
 # Wait for the Docker HEALTHCHECK defined in the Dockerfile to report healthy.
 wait_until_healthy() {
     waited=0
@@ -317,7 +339,7 @@ resolve_db_file() {
 # starting the app.
 new_config_db_file() {
     probe="${SERVICE}-auto-update-probe-$$"
-    if ! url=$(compose run --no-deps -T --name "$probe" --entrypoint sh "$SERVICE" -c "$PRINT_DATABASE_URL" 2>>"$LOG_FILE"); then
+    if ! url=$(compose run --label "$ONEOFF_LABEL" --no-deps -T --name "$probe" --entrypoint sh "$SERVICE" -c "$PRINT_DATABASE_URL" 2>>"$LOG_FILE"); then
         docker rm -f "$probe" >/dev/null 2>&1
         log ERROR "Could not read the database setting of the new version."
         return 1
@@ -423,8 +445,8 @@ roll_back() {
     fi
 
     # The database file must not be replaced under a process that has it open.
-    if ! run_logged compose stop "$SERVICE" || app_is_running; then
-        log ERROR "ROLLBACK FAILED: could not confirm the app is stopped, so the database and code were left as they are. Stop it, then run this script again to finish the rollback."
+    if ! run_logged compose stop "$SERVICE" || ! stop_one_offs || app_is_running; then
+        log ERROR "ROLLBACK FAILED: could not confirm the app is stopped (and no one-off container of this script running), so the database and code were left as they are. Stop it, then run this script again to finish the rollback."
         finish 2
     fi
     if [ -n "$BACKUP_FILE" ]; then
@@ -482,8 +504,24 @@ roll_back() {
 # this server's settings, so the next run tries again once they are fixed.
 abandon_before_stop() {
     log ERROR "$1"
-    run_logged git reset --hard --quiet "$OLD_REV"
-    run_logged compose build "$SERVICE"
+    # After a failed build the image is still the previous one, so only a
+    # new image that was built must be replaced.
+    put_back=1
+    if run_logged git reset --hard --quiet "$OLD_REV"; then
+        if run_logged compose build "$SERVICE" || [ "$NEW_IMAGE_BUILT" -eq 0 ]; then
+            put_back=0
+        fi
+    fi
+    if [ "$put_back" -ne 0 ]; then
+        # Keep the record: the next run finishes putting the previous
+        # version back instead of seeing the new code as already deployed.
+        if [ "${2:-}" = retry ]; then
+            RETRY=retry
+            write_state || log WARN "Could not record in $REPO_DIR/$STATE_FILE that this update may be retried."
+        fi
+        log ERROR "Could not put the previous code ($OLD_REV) and image back. The current version is still running; the next run will finish putting it back."
+        finish 2
+    fi
     rm -f "$STATE_FILE"
     if [ "${2:-}" = retry ]; then
         log INFO "The current version is still running. The next run will try this update again."
@@ -615,6 +653,15 @@ fi
 
 resolve_db_file || finish 1
 
+# A rollback restores the database and moves its side files from here, so
+# refuse now rather than find out after migrating. The container runs as
+# root, so its files may belong to root when this script does not.
+db_dir=$(dirname -- "$DB_FILE")
+if [ ! -w "$DB_FILE" ] || [ ! -w "$db_dir" ]; then
+    log ERROR "$(id -un 2>/dev/null || id -u) cannot write $DB_FILE or $db_dir, so a failed update could not be rolled back. Not updating. Run this script as root or as the owner of both."
+    finish 1
+fi
+
 log INFO "Updating $OLD_REV -> $NEW_REV (database: $DB_FILE):"
 git log --oneline "$OLD_REV..$NEW_REV" >>"$LOG_FILE" 2>&1
 
@@ -634,6 +681,7 @@ log INFO "Building the new image."
 if ! run_logged compose build "$SERVICE"; then
     abandon_before_stop "Building the new version failed."
 fi
+NEW_IMAGE_BUILT=1
 
 if ! new_config_db_file; then
     abandon_before_stop "Could not confirm which database the new version will use."
@@ -650,7 +698,7 @@ fi
 # The app is stopped. Let SQLite settle any side files a crash left, so the
 # main file alone is the whole database and a plain copy is consistent.
 log INFO "Checking the database with SQLite."
-if ! run_logged compose run --rm -T --no-deps --entrypoint python "$SERVICE" -c "$SETTLE_PY" "$NEW_CONTAINER_DB" \
+if ! run_logged compose run --label "$ONEOFF_LABEL" --rm -T --no-deps --entrypoint python "$SERVICE" -c "$SETTLE_PY" "$NEW_CONTAINER_DB" \
     || [ -e "$DB_FILE-wal" ]; then
     roll_back "SQLite could not settle the database before the backup (details above), so it was not backed up or migrated." retry
 fi
@@ -676,13 +724,13 @@ log INFO "Backed up the database to $BACKUP_FILE"
 # reminders.
 if [ -f scripts/baseline_migrations.py ]; then
     log INFO "Checking the database's migration history."
-    if ! run_logged compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" python scripts/baseline_migrations.py; then
+    if ! run_logged compose run --label "$ONEOFF_LABEL" --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" python scripts/baseline_migrations.py; then
         roll_back "The database has no migration history, and none could be recorded safely (details above; see TROUBLESHOOTING.md)."
     fi
 fi
 
 log INFO "Applying database migrations."
-if ! run_logged compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" flask db upgrade; then
+if ! run_logged compose run --label "$ONEOFF_LABEL" --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" flask db upgrade; then
     roll_back "Database migration failed."
 fi
 
