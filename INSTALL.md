@@ -248,11 +248,13 @@ For a Docker Compose deployment from a git clone, `scripts/auto-update.sh` can d
 
 1. Checks GitHub for new commits on `main`, and exits if there are none.
 2. Pulls the new code and builds the new image while the current version keeps running.
-3. Stops the app and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db`.
-4. Runs `flask db upgrade` before the new version starts.
+3. Stops the app and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db` (readable only by the user running the script).
+4. Runs `scripts/baseline_migrations.py`, then `flask db upgrade`, before the new version starts.
 5. Starts the new version and waits for its health check to pass.
 
-If any step fails, or the new version does not become healthy, the script puts back the previous code and the backed-up database and restarts the previous version. The database as it was after the failed attempt is kept as `backups/wedding_organizer_failed_update_<timestamp>.db`.
+The script finds the database the same way the app does: it reads `DATABASE_URL` from the running container (default `sqlite:///wedding_organizer.db`, in `/app/instance`) and maps that path to the host through the container's volume mounts. It refuses to update if the database is not SQLite, is not on a mounted volume, or cannot be found.
+
+If any step fails, or the new version does not become healthy, the script puts back the previous code and the backed-up database and restarts the previous version. The database as it was after the failed attempt is kept as `backups/wedding_organizer_failed_update_<timestamp>.db`. The database is only restored once the app is confirmed stopped; if it cannot be stopped, nothing is restored and the run exits with status `2`.
 
 To run it every night at 3 am with cron:
 
@@ -269,21 +271,27 @@ Every run is logged to `logs/auto-update.log`. The script **skips** the update a
 
 - tracked files in the clone have local changes (so they are not overwritten),
 - the clone is not on `main`, or has commits that are not on GitHub's `main`,
-- the app is not running, or the database is not at `instance/wedding_organizer.db`,
-- or a previous run is still in progress.
+- the app is not running, or its database cannot be located as described above,
+- a previous run is still in progress,
+- or updating to the same commit already failed once (see below).
 
-Exit status `0` means up to date, updated, or skipped because the app was stopped. `1` means the update was refused or rolled back, and the previous version is running. `2` means the rollback itself failed and the app needs attention.
+Exit status `0` means up to date, updated, or skipped because the app was stopped. `1` means the update was refused or rolled back, and the previous version is running. `2` means the rollback itself failed, or the script found something it could not safely resolve, and the app needs attention.
+
+**Failed updates are not retried.** After a rollback the script writes the failed commit to `.auto-update.failed` in the clone, and later runs skip that commit until newer commits arrive on `main`. To retry the same commit sooner, delete `.auto-update.failed`.
+
+**Interrupted runs are recovered.** While an update is in progress the script records the previous commit and the backup in `.auto-update.state`. If the run is stopped (for example the server reboots), the next run finds that file and rolls back to the previous version and backup before doing anything else. If the file is damaged, the script stops with status `2` and leaves everything as it is; check the app and database by hand, then delete the file.
 
 If the log says no running container was found while the app is running, it was started under a different Compose project name than the clone's directory name. Set `COMPOSE_PROJECT_NAME` to that name for the script (run `docker ps --format '{{.Label "com.docker.compose.project"}}' --filter name=wedding-organizer` to see it).
 
-Optional settings, as environment variables: `AUTO_UPDATE_DB_PATH` (if `DATABASE_URL` points somewhere else), `AUTO_UPDATE_BACKUP_DIR`, `AUTO_UPDATE_LOG`, `AUTO_UPDATE_HEALTH_TIMEOUT` (seconds, default `180`) and `AUTO_UPDATE_HEALTH_INTERVAL` (seconds, default `5`).
+Optional settings, as environment variables: `AUTO_UPDATE_BACKUP_DIR`, `AUTO_UPDATE_LOG`, `AUTO_UPDATE_HEALTH_TIMEOUT` (seconds, default `180`), `AUTO_UPDATE_HEALTH_INTERVAL` (seconds, default `5`) and `AUTO_UPDATE_LOCK`. The script prevents overlapping runs with `flock` where it is installed, and otherwise with a lock directory, `.auto-update.lock.d`. Set `AUTO_UPDATE_LOCK=mkdir` to always use the lock directory.
 
 > **Note:** Tracking `main` means every merged change is deployed by the next morning. Changes made through the app in the minute or two around 3 am may be lost if an update is rolled back. They remain in the `failed_update` copy.
 
-If the log reports `dubious ownership`, the clone is owned by a different user than the one running the script. Run this once as that user to tell git the directory is trusted:
+The script runs code from the clone as the user that schedules it (often `root`), so the clone should be owned by that user and not writable by anyone else. If the log reports `dubious ownership`, git has found that the clone belongs to a different user. Fix the ownership rather than telling git to trust the directory, for example as root:
 
 ```bash
-git config --global --add safe.directory /path/to/wedding-organizer
+chown -R root:root /path/to/wedding-organizer
+chmod -R go-w /path/to/wedding-organizer
 ```
 
 ---

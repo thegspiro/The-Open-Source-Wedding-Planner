@@ -2,10 +2,11 @@
 # Wedding Organizer - automatic update for a git clone run with Docker Compose.
 #
 # Checks the GitHub repository for new commits on `main`. When there are any,
-# it backs up the database, pulls the new code, rebuilds the image, applies
-# database migrations and restarts the app. If any step fails, or the app does
-# not become healthy, it puts the previous code and the backed-up database back
-# and restarts the previous version.
+# it builds the new version, stops the app, backs up the database, records
+# migration history if the database has none, applies database migrations and
+# starts the new version. If any step fails, the new version does not become
+# healthy, or the run is interrupted, it puts back the previous code and the
+# backed-up database and restarts the previous version.
 #
 # Usage (from cron, the Unraid User Scripts plugin, or by hand):
 #   /path/to/wedding-organizer/scripts/auto-update.sh
@@ -18,13 +19,13 @@
 # the clone's directory, as described in INSTALL.md.
 #
 # Optional environment variables:
-#   AUTO_UPDATE_DB_PATH          Database file, relative to the clone
-#                                (default: instance/wedding_organizer.db)
 #   AUTO_UPDATE_BACKUP_DIR       Where pre-update backups go (default: backups)
 #   AUTO_UPDATE_LOG              Log file (default: logs/auto-update.log)
 #   AUTO_UPDATE_HEALTH_TIMEOUT   Seconds to wait for the app to become healthy
 #                                (default: 180)
 #   AUTO_UPDATE_HEALTH_INTERVAL  Seconds between health checks (default: 5)
+#   AUTO_UPDATE_LOCK             `mkdir` to use the portable lock even where
+#                                flock(1) is available (default: auto)
 #   COMPOSE_PROJECT_NAME         Read by Docker Compose itself. Set it if the
 #                                app was started under a project name other
 #                                than the clone's directory name.
@@ -42,43 +43,48 @@ REMOTE=origin
 SERVICE=wedding-organizer
 LOG_MAX_BYTES=1048576
 
+# How the app finds its database: DATABASE_URL, defaulting to the value in
+# app.py. Flask-SQLAlchemy puts a relative SQLite path under the app's instance
+# folder, which is /app/instance in the image (Dockerfile WORKDIR /app).
+DEFAULT_DATABASE_URL='sqlite:///wedding_organizer.db'
+CONTAINER_INSTANCE_DIR=/app/instance
+
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 REPO_DIR=$(dirname -- "$SCRIPT_DIR")
 
-DB_PATH=${AUTO_UPDATE_DB_PATH:-instance/wedding_organizer.db}
 BACKUP_DIR=${AUTO_UPDATE_BACKUP_DIR:-backups}
 LOG_FILE=${AUTO_UPDATE_LOG:-logs/auto-update.log}
 HEALTH_TIMEOUT=${AUTO_UPDATE_HEALTH_TIMEOUT:-180}
 HEALTH_INTERVAL=${AUTO_UPDATE_HEALTH_INTERVAL:-5}
+LOCK_MODE=${AUTO_UPDATE_LOCK:-auto}
 
-LOCK_DIR=.auto-update.lock
-LOCK_HELD=0
+LOCK_FILE=.auto-update.lock
+LOCK_DIR=.auto-update.lock.d
+STATE_FILE=.auto-update.state
+FAILED_FILE=.auto-update.failed
+
+LOCK_DIR_HELD=0
+UPDATING=0
+ROLLING_BACK=0
 OLD_REV=''
+NEW_REV=''
+DB_FILE=''
 BACKUP_FILE=''
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
+# Messages go to file descriptor 8, a copy of the original stdout made at
+# startup. A signal trap runs inside whatever command was executing, including
+# run_logged's redirection into the log, so plain stdout would send a
+# rollback's messages only to the log file.
 log() {
     line="$(date '+%Y-%m-%d %H:%M:%S') [$1] $2"
-    printf '%s\n' "$line"
+    printf '%s\n' "$line" >&8
     printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null
 }
 
 # Run a command with its output appended to the log, not the terminal.
 run_logged() {
     "$@" >>"$LOG_FILE" 2>&1
-}
-
-release_lock() {
-    if [ "$LOCK_HELD" -eq 1 ]; then
-        rm -f "$LOCK_DIR/pid"
-        rmdir "$LOCK_DIR" 2>/dev/null
-        LOCK_HELD=0
-    fi
-}
-
-finish() {
-    release_lock
-    exit "$1"
 }
 
 is_whole_number() {
@@ -88,30 +94,63 @@ is_whole_number() {
     esac
 }
 
-# mkdir is atomic, so only one run can create the lock directory. A lock left
-# behind by a run that was killed is detected by its PID no longer existing.
+# --- locking ------------------------------------------------------------------
+# flock(1), where available, holds the lock for exactly as long as this process
+# lives, even if it is killed. Elsewhere a directory is the lock; its PID file
+# is written to a temporary name and renamed into place, so a run that finds
+# the directory without a PID file knows another run is still starting.
+
+release_lock() {
+    if [ "$LOCK_DIR_HELD" -eq 1 ]; then
+        rm -f "$LOCK_DIR/pid"
+        rmdir "$LOCK_DIR" 2>/dev/null
+        LOCK_DIR_HELD=0
+    fi
+}
+
+take_lock_dir() {
+    mkdir "$LOCK_DIR" 2>/dev/null || return 1
+    LOCK_DIR_HELD=1
+    echo "$$" >"$LOCK_DIR/pid.tmp" && mv -f "$LOCK_DIR/pid.tmp" "$LOCK_DIR/pid"
+}
+
 acquire_lock() {
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-        LOCK_HELD=1
-        echo "$$" >"$LOCK_DIR/pid"
+    if [ "$LOCK_MODE" != mkdir ] && command -v flock >/dev/null 2>&1; then
+        if ! exec 9>>"$LOCK_FILE"; then
+            log ERROR "Could not open the lock file $REPO_DIR/$LOCK_FILE."
+            return 1
+        fi
+        if ! flock -n 9; then
+            log ERROR "Another update is still running. Not starting a second one."
+            return 1
+        fi
         return 0
     fi
+
+    take_lock_dir && return 0
     other_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
-    if [ -n "$other_pid" ] && is_whole_number "$other_pid" && kill -0 "$other_pid" 2>/dev/null; then
+    if [ -z "$other_pid" ]; then
+        log ERROR "Another update is starting (lock without a PID yet). If no update is running, remove $REPO_DIR/$LOCK_DIR."
+        return 1
+    fi
+    if ! is_whole_number "$other_pid" || kill -0 "$other_pid" 2>/dev/null; then
         log ERROR "Another update (PID $other_pid) is still running. Not starting a second one."
         return 1
     fi
-    log WARN "Removing a stale lock left by an earlier run that did not finish."
+    log WARN "Removing a stale lock left by PID $other_pid, which is no longer running."
     rm -f "$LOCK_DIR/pid"
     rmdir "$LOCK_DIR" 2>/dev/null
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-        LOCK_HELD=1
-        echo "$$" >"$LOCK_DIR/pid"
-        return 0
-    fi
-    log ERROR "Could not create the lock $REPO_DIR/$LOCK_DIR."
+    take_lock_dir && return 0
+    log ERROR "Could not take the lock $REPO_DIR/$LOCK_DIR."
     return 1
 }
+
+finish() {
+    release_lock
+    exit "$1"
+}
+
+# --- docker -------------------------------------------------------------------
 
 COMPOSE_KIND=''
 detect_compose() {
@@ -167,18 +206,118 @@ wait_until_healthy() {
     return 1
 }
 
+# Find the SQLite file the running app actually uses, on this host: read its
+# DATABASE_URL, resolve it as Flask-SQLAlchemy does, then map the container
+# path through the container's mounts. Reading the environment, rather than
+# importing the app, avoids starting the app's reminder thread.
+resolve_db_file() {
+    if ! url=$(compose exec -T "$SERVICE" sh -c 'printf "%s" "${DATABASE_URL:-}"' 2>>"$LOG_FILE"); then
+        log ERROR "Could not read the app's database setting from the running container."
+        return 1
+    fi
+    url=${url:-$DEFAULT_DATABASE_URL}
+    case "$url" in
+        sqlite:////?*) container_path="/${url#sqlite:////}" ;;
+        sqlite:///?*) container_path="$CONTAINER_INSTANCE_DIR/${url#sqlite:///}" ;;
+        *)
+            log ERROR "The app's database is not a SQLite file (DATABASE_URL '$url'), which this script cannot back up. Not updating."
+            return 1 ;;
+    esac
+    container_path=${container_path%%\?*}
+
+    cid=$(container_id)
+    if ! mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' "$cid" 2>>"$LOG_FILE"); then
+        log ERROR "Could not read the container's mounts."
+        return 1
+    fi
+    best_dest=''
+    best_src=''
+    tab=$(printf '\t')
+    while IFS="$tab" read -r dest src; do
+        [ -n "$dest" ] || continue
+        case "$container_path" in
+            "$dest"/*)
+                if [ "${#dest}" -gt "${#best_dest}" ]; then
+                    best_dest=$dest
+                    best_src=$src
+                fi ;;
+        esac
+    done <<MOUNTS
+$mounts
+MOUNTS
+    if [ -z "$best_dest" ]; then
+        log ERROR "The database $container_path is not on a mounted volume, so it cannot be backed up from the host. Not updating."
+        return 1
+    fi
+    DB_FILE="$best_src${container_path#"$best_dest"}"
+    if [ ! -f "$DB_FILE" ]; then
+        log ERROR "The app's database should be at $DB_FILE on this host, but no file is there. Not updating."
+        return 1
+    fi
+    return 0
+}
+
+# --- state for recovering an interrupted run -----------------------------------
+
+write_state() {
+    {
+        printf 'OLD_REV=%s\n' "$OLD_REV"
+        printf 'NEW_REV=%s\n' "$NEW_REV"
+        printf 'DB_FILE=%s\n' "$DB_FILE"
+        printf 'BACKUP_FILE=%s\n' "$BACKUP_FILE"
+    } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
+
+state_value() {
+    sed -n "s/^$1=//p" "$STATE_FILE" | head -n 1
+}
+
+is_commit_id() {
+    case "$1" in
+        *[!0-9a-f]*|'') return 1 ;;
+    esac
+    [ "${#1}" -eq 40 ] && git cat-file -e "$1^{commit}" 2>/dev/null
+}
+
+load_state() {
+    OLD_REV=$(state_value OLD_REV)
+    NEW_REV=$(state_value NEW_REV)
+    DB_FILE=$(state_value DB_FILE)
+    BACKUP_FILE=$(state_value BACKUP_FILE)
+    is_commit_id "$OLD_REV" || return 1
+    if [ -n "$BACKUP_FILE" ]; then
+        case "$BACKUP_FILE" in
+            "$BACKUP_DIR"/wedding_organizer_pre_update_*.db) ;;
+            *) return 1 ;;
+        esac
+        [ -f "$BACKUP_FILE" ] && [ -f "$DB_FILE" ] || return 1
+    fi
+    return 0
+}
+
+# --- rollback -----------------------------------------------------------------
+
 # Put back the code and database from before the update and restart the
-# previous version. Called once the app has been stopped for the update.
+# previous version. Ends the script.
 roll_back() {
+    trap '' INT TERM
+    ROLLING_BACK=1
     log ERROR "$1 Rolling back to ${OLD_REV}."
-    run_logged compose stop "$SERVICE"
-    if [ -n "$BACKUP_FILE" ] && [ -f "$BACKUP_FILE" ]; then
+    [ -n "$NEW_REV" ] && printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
+
+    # The database file must not be replaced under a process that has it open.
+    if ! run_logged compose stop "$SERVICE" || app_is_running; then
+        log ERROR "ROLLBACK FAILED: could not confirm the app is stopped, so the database and code were left as they are. Stop it, then run this script again to finish the rollback."
+        finish 2
+    fi
+    if [ -n "$BACKUP_FILE" ]; then
         failed_copy="$BACKUP_DIR/wedding_organizer_failed_update_${TIMESTAMP}.db"
-        if cp -p "$DB_PATH" "$failed_copy" 2>/dev/null; then
+        if (umask 077 && cp "$DB_FILE" "$failed_copy"); then
             log INFO "Kept the database as it was after the failed update: $failed_copy"
         fi
-        if ! cp -p "$BACKUP_FILE" "$DB_PATH"; then
-            log ERROR "ROLLBACK FAILED: could not restore the database from $BACKUP_FILE. The app is stopped. Restore it by hand."
+        # Plain cp writes into the existing file, keeping its owner and mode.
+        if ! cp "$BACKUP_FILE" "$DB_FILE" || ! cmp -s "$BACKUP_FILE" "$DB_FILE"; then
+            log ERROR "ROLLBACK FAILED: could not restore the database from $BACKUP_FILE. The app is stopped. Run this script again, or restore it by hand."
             finish 2
         fi
         log INFO "Restored the database from $BACKUP_FILE"
@@ -188,12 +327,37 @@ roll_back() {
         finish 2
     fi
     if run_logged compose build "$SERVICE" && run_logged compose up -d "$SERVICE" && wait_until_healthy; then
-        log INFO "Rolled back. The previous version ($OLD_REV) is running again."
+        rm -f "$STATE_FILE"
+        log INFO "Rolled back. The previous version ($OLD_REV) is running again. Updates to ${NEW_REV:-this commit} will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
         finish 1
     fi
-    log ERROR "ROLLBACK FAILED: the previous version did not start. Check '$REPO_DIR/$LOG_FILE' and the container logs."
+    log ERROR "ROLLBACK FAILED: the previous version did not start. Check '$REPO_DIR/$LOG_FILE' and the container logs. The next run will try the rollback again."
     finish 2
 }
+
+# Undo an update that never stopped the app: the old container is still
+# serving, so only the code and the image need putting back.
+abandon_before_stop() {
+    log ERROR "$1"
+    run_logged git reset --hard --quiet "$OLD_REV"
+    run_logged compose build "$SERVICE"
+    rm -f "$STATE_FILE"
+    [ -n "$NEW_REV" ] && printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
+    log INFO "The current version is still running. Updates to $NEW_REV will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
+    finish 1
+}
+
+# shellcheck disable=SC2329  # called from the INT/TERM trap
+on_signal() {
+    if [ "$UPDATING" -eq 1 ] && [ "$ROLLING_BACK" -eq 0 ]; then
+        roll_back "The update was interrupted."
+    fi
+    finish 1
+}
+
+# --- main ---------------------------------------------------------------------
+
+exec 8>&1
 
 if ! cd "$REPO_DIR"; then
     printf '%s\n' "auto-update: cannot enter $REPO_DIR" >&2
@@ -211,10 +375,16 @@ for setting in "AUTO_UPDATE_HEALTH_TIMEOUT=$HEALTH_TIMEOUT" "AUTO_UPDATE_HEALTH_
         exit 1
     fi
 done
+case "$LOCK_MODE" in
+    auto|mkdir) ;;
+    *)
+        log ERROR "AUTO_UPDATE_LOCK must be 'auto' or 'mkdir', got '$LOCK_MODE'."
+        exit 1 ;;
+esac
 
 acquire_lock || exit 1
 trap 'release_lock' EXIT
-trap 'release_lock; exit 1' INT TERM
+trap 'on_signal' INT TERM
 
 for tool in git docker; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -230,6 +400,17 @@ fi
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
     log ERROR "$REPO_DIR is not a usable git checkout. If git reports 'dubious ownership', see the auto-update section of INSTALL.md."
     finish 1
+fi
+
+# A previous run that was killed (power loss, kill -9) leaves its state file
+# behind. Finish its rollback before anything else.
+if [ -f "$STATE_FILE" ]; then
+    if ! load_state; then
+        log ERROR "Found $REPO_DIR/$STATE_FILE from an unfinished update, but it is not valid. Check the app and database by hand, then delete the file."
+        finish 2
+    fi
+    UPDATING=1
+    roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish."
 fi
 
 current_branch=$(git symbolic-ref --short -q HEAD || true)
@@ -257,6 +438,11 @@ if [ "$OLD_REV" = "$NEW_REV" ]; then
     finish 0
 fi
 
+if [ -f "$FAILED_FILE" ] && [ "$(cat "$FAILED_FILE")" = "$NEW_REV" ]; then
+    log WARN "Updating to $NEW_REV failed before (see earlier entries in this log), so it was not retried. It will be once newer commits arrive, or delete $REPO_DIR/$FAILED_FILE to retry now."
+    finish 1
+fi
+
 if ! git merge-base --is-ancestor "$OLD_REV" "$NEW_REV"; then
     log ERROR "The checkout has commits that are not on $REMOTE/$BRANCH. Not updating."
     finish 1
@@ -267,49 +453,53 @@ if ! app_is_running; then
     finish 0
 fi
 
-if [ ! -f "$DB_PATH" ]; then
-    log ERROR "Database not found at $REPO_DIR/$DB_PATH, so it cannot be backed up. Not updating. Set AUTO_UPDATE_DB_PATH if it lives elsewhere."
-    finish 1
-fi
+resolve_db_file || finish 1
 
-log INFO "Updating $OLD_REV -> $NEW_REV:"
+log INFO "Updating $OLD_REV -> $NEW_REV (database: $DB_FILE):"
 git log --oneline "$OLD_REV..$NEW_REV" >>"$LOG_FILE" 2>&1
 
+UPDATING=1
+write_state
 if ! run_logged git merge --ff-only --quiet "$NEW_REV"; then
-    log ERROR "Could not fast-forward to $NEW_REV."
-    run_logged git reset --hard --quiet "$OLD_REV"
-    finish 1
+    abandon_before_stop "Could not fast-forward to $NEW_REV."
 fi
 
 # Build while the current version keeps serving. A failed build leaves the
-# running container and its image untouched.
+# running container untouched.
 log INFO "Building the new image."
 if ! run_logged compose build "$SERVICE"; then
-    log ERROR "Building the new version failed. The current version is still running."
-    run_logged git reset --hard --quiet "$OLD_REV"
-    finish 1
+    abandon_before_stop "Building the new version failed."
 fi
 
 log INFO "Stopping the app."
-if ! run_logged compose stop "$SERVICE"; then
+if ! run_logged compose stop "$SERVICE" || app_is_running; then
     roll_back "Could not stop the app."
 fi
 
-# The app is stopped, so a plain copy of the SQLite file is consistent.
-mkdir -p "$BACKUP_DIR"
+# The app is stopped, so a plain copy of the SQLite file is consistent. The
+# backup holds personal data, so only its owner may read it.
 candidate="$BACKUP_DIR/wedding_organizer_pre_update_${TIMESTAMP}.db"
-if ! cp -p "$DB_PATH" "$candidate" || ! cmp -s "$DB_PATH" "$candidate"; then
+if ! (umask 077 && mkdir -p "$BACKUP_DIR" && cp "$DB_FILE" "$candidate") || ! cmp -s "$DB_FILE" "$candidate"; then
     rm -f "$candidate"
     roll_back "Backing up the database failed."
 fi
 BACKUP_FILE=$candidate
+write_state
 log INFO "Backed up the database to $BACKUP_FILE"
 
 # Migrate before the new version starts. SKIP_DB_CREATE_ALL stops the app's
 # startup create_all() from creating new tables ahead of the migrations that
-# create them, which would make those migrations fail.
+# create them; SKIP_REMINDER_THREAD stops these one-off commands from sending
+# reminders.
+if [ -f scripts/baseline_migrations.py ]; then
+    log INFO "Checking the database's migration history."
+    if ! run_logged compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" python scripts/baseline_migrations.py; then
+        roll_back "The database has no migration history, and none could be recorded safely (details above; see TROUBLESHOOTING.md)."
+    fi
+fi
+
 log INFO "Applying database migrations."
-if ! run_logged compose run --rm -T -e SKIP_DB_CREATE_ALL=1 "$SERVICE" flask db upgrade; then
+if ! run_logged compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 "$SERVICE" flask db upgrade; then
     roll_back "Database migration failed."
 fi
 
@@ -322,5 +512,7 @@ if ! wait_until_healthy; then
     roll_back "The new version did not pass its health check."
 fi
 
+UPDATING=0
+rm -f "$STATE_FILE" "$FAILED_FILE"
 log INFO "Update complete. Now running $NEW_REV."
 finish 0

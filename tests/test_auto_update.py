@@ -2,38 +2,60 @@
 
 Each test builds a throwaway "GitHub" (a local bare repository), a deployed
 clone of it holding a copy of the real script, and a stand-in `docker` command
-on PATH. The stand-in records every call and simulates build, migration and
-health-check outcomes, so the script's real git, backup and rollback logic runs
-against real files without Docker or the network.
+on PATH. The stand-in records every call and simulates the container (its
+DATABASE_URL, mounts, running state and health) and the outcome of each build,
+baseline and migration step, so the script's real git, backup, locking and
+rollback logic runs against real files without Docker or the network.
 """
 
+import fcntl
 import os
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "auto-update.sh"
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "auto-update.sh"
 ORIGINAL_DB = b"original database contents"
+COMPOSE_RUN_PREFIX = "compose run --rm -T -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 wedding-organizer"
+BASELINE_CALL = f"{COMPOSE_RUN_PREFIX} python scripts/baseline_migrations.py"
+UPGRADE_CALL = f"{COMPOSE_RUN_PREFIX} flask db upgrade"
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None or shutil.which("sh") is None,
     reason="auto-update tests need git and a POSIX sh",
 )
 
-# Stand-in for `docker`. Behaviour is driven by environment variables:
-#   STUB_BUILD_RC     exit status of `compose build` (default 0)
-#   STUB_MIGRATE_RC   exit status of `compose run ... flask db upgrade` (default 0)
-#   STUB_RUNNING      what `inspect` reports for State.Running (default true)
-#   STUB_HEALTH       force a health status; otherwise the app is unhealthy
-#                     exactly when the checked-out code contains a BROKEN file
+# Stand-in for `docker`, run with the clone as its working directory. Driven by:
+#   STUB_DATABASE_URL     what the container's DATABASE_URL is (default unset)
+#   STUB_DB_FILE          the file a migration modifies, relative to the clone
+#   STUB_BUILD_RC         exit status of every `compose build`
+#   STUB_BUILD_FAIL_AFTER builds that succeed before builds start failing
+#   STUB_BASELINE_RC      exit status of the baseline step
+#   STUB_MIGRATE_RC       exit status of `flask db upgrade`
+#   STUB_MIGRATE_SLEEP    seconds the migration takes
+#   STUB_STOP_FAIL_FROM   the first `compose stop` (1-based) that fails
+#   STUB_STUCK_RUNNING    report the container running even after a stop
+#   STUB_NOT_RUNNING      report no running container at all
+#   STUB_HEALTH           force a health status; otherwise unhealthy exactly
+#                         when the checked-out code contains a BROKEN file
 FAKE_DOCKER = r"""#!/bin/sh
-printf '%s\n' "$*" >>"$STUB_CALLS"
+printf '%s\n' "$*" >>"$STUB_STATE/calls"
+count() { n=$(cat "$STUB_STATE/$1" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$STUB_STATE/$1"; echo "$n"; }
 if [ "$1" = inspect ]; then
     case "$3" in
-        *State.Running*) echo "${STUB_RUNNING:-true}" ;;
+        *Mounts*) printf '/app/instance\t%s/instance\n' "$PWD" ;;
+        *State.Running*)
+            if [ -n "${STUB_NOT_RUNNING:-}" ]; then echo false
+            elif [ -n "${STUB_STUCK_RUNNING:-}" ]; then echo true
+            elif [ -f "$STUB_STATE/stopped" ]; then echo false
+            else echo true
+            fi ;;
         *Health*)
             if [ -n "${STUB_HEALTH:-}" ]; then echo "$STUB_HEALTH"
             elif [ -f BROKEN ]; then echo unhealthy
@@ -46,14 +68,32 @@ fi
 case "$2" in
     version) exit 0 ;;
     ps) echo fakecontainerid ;;
-    build) exit "${STUB_BUILD_RC:-0}" ;;
-    stop|up) exit 0 ;;
+    exec) printf '%s' "${STUB_DATABASE_URL:-}" ;;
+    build)
+        n=$(count builds)
+        if [ -n "${STUB_BUILD_FAIL_AFTER:-}" ] && [ "$n" -gt "$STUB_BUILD_FAIL_AFTER" ]; then exit 1; fi
+        exit "${STUB_BUILD_RC:-0}" ;;
+    stop)
+        n=$(count stops)
+        if [ -n "${STUB_STOP_FAIL_FROM:-}" ] && [ "$n" -ge "$STUB_STOP_FAIL_FROM" ]; then exit 1; fi
+        touch "$STUB_STATE/stopped" ;;
+    up) rm -f "$STUB_STATE/stopped" ;;
     run)
-        printf ' migrated' >>instance/wedding_organizer.db
+        case "$*" in
+            *baseline_migrations.py*) exit "${STUB_BASELINE_RC:-0}" ;;
+        esac
+        sleep "${STUB_MIGRATE_SLEEP:-0}"
+        printf ' migrated' >>"${STUB_DB_FILE:-instance/wedding_organizer.db}"
         exit "${STUB_MIGRATE_RC:-0}" ;;
     *) exit 1 ;;
 esac
 """
+
+STUB_VARS = (
+    "STUB_DATABASE_URL", "STUB_DB_FILE", "STUB_BUILD_RC", "STUB_BUILD_FAIL_AFTER",
+    "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
+    "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
+)
 
 
 def _git(cwd, *args):
@@ -80,8 +120,9 @@ def deployment(tmp_path, monkeypatch):
     _git(author, "checkout", "--quiet", "-B", "main")
     (author / "scripts").mkdir()
     shutil.copy(SCRIPT, author / "scripts" / "auto-update.sh")
+    (author / "scripts" / "baseline_migrations.py").write_text("# stand-in\n")
     (author / ".gitignore").write_text(
-        "instance/\nbackups/\nlogs/\n.auto-update.lock/\n"
+        "instance/\nbackups/\nlogs/\n.auto-update.*\n"
     )
     (author / "app.txt").write_text("version 1\n")
     _git(author, "add", "-A")
@@ -91,31 +132,39 @@ def deployment(tmp_path, monkeypatch):
     deploy = tmp_path / "deploy"
     _git(tmp_path, "clone", "--quiet", str(upstream), str(deploy))
     (deploy / "instance").mkdir()
-    (deploy / "instance" / "wedding_organizer.db").write_bytes(ORIGINAL_DB)
+    db = deploy / "instance" / "wedding_organizer.db"
+    db.write_bytes(ORIGINAL_DB)
+    db.chmod(0o644)
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "docker"
     fake.write_text(FAKE_DOCKER)
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    calls = tmp_path / "docker-calls.log"
-    calls.write_text("")
+    state = tmp_path / "stub-state"
+    state.mkdir()
+    (state / "calls").write_text("")
 
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("STUB_CALLS", str(calls))
+    monkeypatch.setenv("STUB_STATE", str(state))
     monkeypatch.setenv("AUTO_UPDATE_HEALTH_INTERVAL", "0")
     monkeypatch.setenv("AUTO_UPDATE_HEALTH_TIMEOUT", "2")
-    for var in ("STUB_BUILD_RC", "STUB_MIGRATE_RC", "STUB_RUNNING", "STUB_HEALTH"):
+    for var in STUB_VARS:
         monkeypatch.delenv(var, raising=False)
 
     class Deployment:
         path = deploy
-        db = deploy / "instance" / "wedding_organizer.db"
         log = deploy / "logs" / "auto-update.log"
+        state_file = deploy / ".auto-update.state"
+        failed_file = deploy / ".auto-update.failed"
+        script = deploy / "scripts" / "auto-update.sh"
+
+        def __init__(self):
+            self.db = db
 
         @staticmethod
         def push_commit(message="v2", files=None):
-            for name, content in (files or {"app.txt": "version 2\n"}).items():
+            for name, content in (files or {"app.txt": f"{message}\n"}).items():
                 (author / name).write_text(content)
             _git(author, "add", "-A")
             _git(author, "commit", "--quiet", "-m", message)
@@ -128,12 +177,12 @@ def deployment(tmp_path, monkeypatch):
 
         @staticmethod
         def docker_calls():
-            return calls.read_text().splitlines()
+            return (state / "calls").read_text().splitlines()
 
         @staticmethod
         def run():
             return subprocess.run(
-                ["sh", str(deploy / "scripts" / "auto-update.sh")],
+                ["sh", str(Deployment.script)],
                 capture_output=True, text=True, timeout=60,
             )
 
@@ -141,7 +190,7 @@ def deployment(tmp_path, monkeypatch):
         def backups(kind):
             return sorted((deploy / "backups").glob(f"wedding_organizer_{kind}_*.db"))
 
-    return Deployment
+    return Deployment()
 
 
 def _ran(calls, fragment):
@@ -149,9 +198,22 @@ def _ran(calls, fragment):
 
 
 def _lifecycle(calls):
-    """The build/stop/run/up calls, without the health-check polling."""
+    """The build/stop/run/up calls, without the polling around them."""
     return [c for c in calls if c.split()[:2] in (
         ["compose", "build"], ["compose", "stop"], ["compose", "run"], ["compose", "up"])]
+
+
+UPDATE_STEPS = [
+    "compose build wedding-organizer",
+    "compose stop wedding-organizer",
+    BASELINE_CALL,
+    UPGRADE_CALL,
+]
+ROLLBACK_STEPS = [
+    "compose stop wedding-organizer",
+    "compose build wedding-organizer",
+    "compose up -d wedding-organizer",
+]
 
 
 class TestNoUpdateNeeded:
@@ -168,7 +230,7 @@ class TestNoUpdateNeeded:
     def test_skips_when_app_not_running(self, deployment, monkeypatch):
         before = deployment.head()
         deployment.push_commit()
-        monkeypatch.setenv("STUB_RUNNING", "false")
+        monkeypatch.setenv("STUB_NOT_RUNNING", "1")
         result = deployment.run()
         assert result.returncode == 0
         assert "No running 'wedding-organizer' container" in result.stdout
@@ -178,25 +240,28 @@ class TestNoUpdateNeeded:
 
 class TestSuccessfulUpdate:
 
-    def test_updates_backs_up_migrates_and_restarts_in_order(self, deployment):
+    def test_updates_backs_up_baselines_migrates_and_restarts_in_order(self, deployment):
         new = deployment.push_commit()
         result = deployment.run()
         assert result.returncode == 0, result.stdout + result.stderr
         assert deployment.head() == new
-        assert (deployment.path / "app.txt").read_text() == "version 2\n"
+        assert (deployment.path / "app.txt").read_text() == "v2\n"
 
         backups = deployment.backups("pre_update")
         assert len(backups) == 1
         assert backups[0].read_bytes() == ORIGINAL_DB
         assert deployment.db.read_bytes() == ORIGINAL_DB + b" migrated"
-
-        assert _lifecycle(deployment.docker_calls()) == [
-            "compose build wedding-organizer",
-            "compose stop wedding-organizer",
-            "compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer flask db upgrade",
-            "compose up -d wedding-organizer",
-        ]
+        assert _lifecycle(deployment.docker_calls()) == UPDATE_STEPS + [
+            "compose up -d wedding-organizer"]
         assert "Update complete" in deployment.log.read_text()
+        assert not deployment.state_file.exists()
+        assert not deployment.failed_file.exists()
+
+    def test_backups_are_private(self, deployment):
+        deployment.push_commit()
+        assert deployment.run().returncode == 0
+        backup = deployment.backups("pre_update")[0]
+        assert stat.S_IMODE(backup.stat().st_mode) == 0o600
 
     def test_second_run_after_update_is_a_no_op(self, deployment):
         deployment.push_commit()
@@ -207,12 +272,57 @@ class TestSuccessfulUpdate:
         assert len(deployment.backups("pre_update")) == 1
 
 
+class TestFindsTheRealDatabase:
+
+    def test_uses_database_url_not_the_default_file(self, deployment, monkeypatch):
+        """A stale file at the default path must not be mistaken for the live one."""
+        live = deployment.path / "instance" / "planner.db"
+        live.write_bytes(b"live database")
+        monkeypatch.setenv("STUB_DATABASE_URL", "sqlite:///planner.db")
+        monkeypatch.setenv("STUB_DB_FILE", "instance/planner.db")
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        deployment.push_commit()
+
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "database: " + str(live) in deployment.log.read_text()
+        assert deployment.backups("pre_update")[0].read_bytes() == b"live database"
+        assert live.read_bytes() == b"live database"
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+
+    def test_absolute_url_is_mapped_through_the_mount(self, deployment, monkeypatch):
+        (deployment.path / "instance" / "sub").mkdir()
+        live = deployment.path / "instance" / "sub" / "w.db"
+        live.write_bytes(b"live")
+        monkeypatch.setenv("STUB_DATABASE_URL", "sqlite:////app/instance/sub/w.db")
+        monkeypatch.setenv("STUB_DB_FILE", "instance/sub/w.db")
+        deployment.push_commit()
+        assert deployment.run().returncode == 0
+        assert deployment.backups("pre_update")[0].read_bytes() == b"live"
+        assert live.read_bytes() == b"live migrated"
+
+    @pytest.mark.parametrize("url, message", [
+        ("postgresql://db/wedding", "not a SQLite file"),
+        ("sqlite:////var/lib/wedding.db", "not on a mounted volume"),
+        ("sqlite:///missing.db", "no file is there"),
+    ])
+    def test_refuses_what_it_cannot_back_up(self, deployment, monkeypatch, url, message):
+        before = deployment.head()
+        monkeypatch.setenv("STUB_DATABASE_URL", url)
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1
+        assert message in result.stdout
+        assert deployment.head() == before
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+
 class TestRollback:
 
     def test_build_failure_keeps_old_version_running(self, deployment, monkeypatch):
         before = deployment.head()
         deployment.push_commit()
-        monkeypatch.setenv("STUB_BUILD_RC", "1")
+        monkeypatch.setenv("STUB_BUILD_FAIL_AFTER", "0")
         result = deployment.run()
         assert result.returncode == 1
         assert deployment.head() == before
@@ -220,6 +330,7 @@ class TestRollback:
         assert not _ran(calls, "compose stop")
         assert not _ran(calls, "compose up")
         assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert not deployment.state_file.exists()
 
     def test_migration_failure_restores_code_and_database(self, deployment, monkeypatch):
         before = deployment.head()
@@ -229,19 +340,24 @@ class TestRollback:
         assert result.returncode == 1, result.stdout + result.stderr
         assert deployment.head() == before
         assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert stat.S_IMODE(deployment.db.stat().st_mode) == 0o644
         failed = deployment.backups("failed_update")
         assert len(failed) == 1
         assert failed[0].read_bytes() == ORIGINAL_DB + b" migrated"
         assert "Rolled back" in result.stdout
-        assert _lifecycle(deployment.docker_calls()) == [
-            "compose build wedding-organizer",
-            "compose stop wedding-organizer",
-            "compose run --rm -T -e SKIP_DB_CREATE_ALL=1 wedding-organizer flask db upgrade",
-            # Rollback: stop, rebuild the previous code, start it again.
-            "compose stop wedding-organizer",
-            "compose build wedding-organizer",
-            "compose up -d wedding-organizer",
-        ]
+        assert _lifecycle(deployment.docker_calls()) == UPDATE_STEPS + ROLLBACK_STEPS
+        assert not deployment.state_file.exists()
+
+    def test_baseline_refusal_rolls_back_before_migrating(self, deployment, monkeypatch):
+        before = deployment.head()
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_BASELINE_RC", "1")
+        result = deployment.run()
+        assert result.returncode == 1
+        assert "no migration history" in result.stdout
+        assert not _ran(deployment.docker_calls(), UPGRADE_CALL)
+        assert deployment.head() == before
+        assert deployment.db.read_bytes() == ORIGINAL_DB
 
     def test_unhealthy_new_version_is_rolled_back(self, deployment):
         before = deployment.head()
@@ -253,7 +369,7 @@ class TestRollback:
         assert not (deployment.path / "BROKEN").exists()
         assert deployment.db.read_bytes() == ORIGINAL_DB
 
-    def test_failed_rollback_exits_2(self, deployment, monkeypatch):
+    def test_failed_rollback_exits_2_and_keeps_state(self, deployment, monkeypatch):
         deployment.push_commit()
         monkeypatch.setenv("STUB_HEALTH", "unhealthy")
         result = deployment.run()
@@ -261,6 +377,99 @@ class TestRollback:
         assert "ROLLBACK FAILED" in result.stdout
         # The database is still restored even though the restart failed.
         assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert deployment.state_file.exists()
+
+    def test_database_not_restored_while_app_may_be_running(self, deployment, monkeypatch):
+        """If the rollback cannot stop the new version, it must not touch its database."""
+        new = deployment.push_commit(files={"app.txt": "version 2\n", "BROKEN": "x\n"})
+        monkeypatch.setenv("STUB_STOP_FAIL_FROM", "2")
+        result = deployment.run()
+        assert result.returncode == 2
+        assert "could not confirm the app is stopped" in result.stdout
+        assert deployment.db.read_bytes() == ORIGINAL_DB + b" migrated"
+        assert deployment.head() == new
+        assert deployment.state_file.exists()
+
+    def test_app_still_running_after_stop_blocks_the_update(self, deployment, monkeypatch):
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_STUCK_RUNNING", "1")
+        result = deployment.run()
+        assert result.returncode == 2
+        assert not _ran(deployment.docker_calls(), "compose run")
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert deployment.backups("pre_update") == []
+
+    def test_failed_commit_is_not_retried_until_a_newer_one(self, deployment, monkeypatch):
+        failing = deployment.push_commit()
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        assert deployment.run().returncode == 1
+        assert deployment.failed_file.read_text().strip() == failing
+
+        stops_before = deployment.docker_calls().count("compose stop wedding-organizer")
+        again = deployment.run()
+        assert again.returncode == 1
+        assert "not retried" in again.stdout
+        assert deployment.docker_calls().count("compose stop wedding-organizer") == stops_before
+
+        monkeypatch.delenv("STUB_MIGRATE_RC")
+        newer = deployment.push_commit("v3")
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == newer
+        assert not deployment.failed_file.exists()
+
+
+class TestInterruption:
+
+    def test_sigterm_during_migration_rolls_back(self, deployment, monkeypatch):
+        before = deployment.head()
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_MIGRATE_SLEEP", "3")
+        proc = subprocess.Popen(
+            ["sh", str(deployment.script)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        deadline = time.time() + 30
+        while not _ran(deployment.docker_calls(), UPGRADE_CALL):
+            assert time.time() < deadline, "migration never started"
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=60)
+
+        assert proc.returncode == 1, out + err
+        assert "interrupted" in out, out + "\n---ERR---\n" + err
+        assert deployment.head() == before
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert _lifecycle(deployment.docker_calls())[-1] == "compose up -d wedding-organizer"
+        assert not deployment.state_file.exists()
+
+    def test_next_run_finishes_a_killed_update(self, deployment):
+        """kill -9 or power loss leaves the state file; the next run rolls back."""
+        old = deployment.head()
+        backup_dir = deployment.path / "backups"
+        backup_dir.mkdir()
+        backup = backup_dir / "wedding_organizer_pre_update_20260101_030000.db"
+        backup.write_bytes(ORIGINAL_DB)
+        new = deployment.push_commit()
+        _git(deployment.path, "pull", "--quiet", "--ff-only")
+        deployment.db.write_bytes(ORIGINAL_DB + b" migrated")
+        deployment.state_file.write_text(
+            f"OLD_REV={old}\nNEW_REV={new}\n"
+            f"DB_FILE={deployment.db}\nBACKUP_FILE=backups/{backup.name}\n")
+
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "did not finish" in result.stdout
+        assert deployment.head() == old
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert not deployment.state_file.exists()
+
+    def test_invalid_state_file_stops_everything(self, deployment):
+        deployment.state_file.write_text("OLD_REV=$(rm -rf /)\n")
+        result = deployment.run()
+        assert result.returncode == 2
+        assert "not valid" in result.stdout
+        assert not _ran(deployment.docker_calls(), "compose stop")
 
 
 class TestRefusesUnsafeStates:
@@ -294,39 +503,64 @@ class TestRefusesUnsafeStates:
         assert "not on origin/main" in result.stdout
         assert deployment.head() == local
 
-    def test_missing_database(self, deployment):
-        before = deployment.head()
-        deployment.push_commit()
-        deployment.db.unlink()
+    @pytest.mark.parametrize("var, value", [
+        ("AUTO_UPDATE_HEALTH_TIMEOUT", "3; rm -rf /"),
+        ("AUTO_UPDATE_LOCK", "none"),
+    ])
+    def test_invalid_settings(self, deployment, monkeypatch, var, value):
+        monkeypatch.setenv(var, value)
         result = deployment.run()
         assert result.returncode == 1
-        assert "Database not found" in result.stdout
-        assert deployment.head() == before
-
-    def test_invalid_timeout_setting(self, deployment, monkeypatch):
-        monkeypatch.setenv("AUTO_UPDATE_HEALTH_TIMEOUT", "3; rm -rf /")
-        result = deployment.run()
-        assert result.returncode == 1
-        assert "whole number" in result.stdout
+        assert var in result.stdout
         assert deployment.docker_calls() == []
 
 
 class TestLocking:
 
-    def test_live_lock_blocks_a_second_run(self, deployment):
+    @pytest.mark.skipif(shutil.which("flock") is None, reason="needs flock(1)")
+    def test_flock_held_by_another_process_blocks(self, deployment):
         deployment.push_commit()
-        lock = deployment.path / ".auto-update.lock"
+        with open(deployment.path / ".auto-update.lock", "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = deployment.run()
+        assert result.returncode == 1
+        assert "still running" in result.stdout
+        assert not _ran(deployment.docker_calls(), "compose build")
+
+    @pytest.mark.skipif(shutil.which("flock") is None, reason="needs flock(1)")
+    def test_leftover_flock_file_does_not_block(self, deployment):
+        (deployment.path / ".auto-update.lock").write_text("")
+        new = deployment.push_commit()
+        assert deployment.run().returncode == 0
+        assert deployment.head() == new
+
+    def test_dir_lock_with_live_pid_blocks(self, deployment, monkeypatch):
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        deployment.push_commit()
+        lock = deployment.path / ".auto-update.lock.d"
         lock.mkdir()
         (lock / "pid").write_text(str(os.getpid()))
         result = deployment.run()
         assert result.returncode == 1
         assert "still running" in result.stdout
         assert lock.exists()
+
+    def test_dir_lock_without_pid_is_treated_as_held(self, deployment, monkeypatch):
+        """Another run between mkdir and writing its PID must not be overridden."""
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        deployment.push_commit()
+        lock = deployment.path / ".auto-update.lock.d"
+        lock.mkdir()
+        result = deployment.run()
+        assert result.returncode == 1
+        assert "is starting" in result.stdout
+        assert lock.exists()
         assert not _ran(deployment.docker_calls(), "compose build")
 
-    def test_stale_lock_is_cleared(self, deployment):
+    def test_dir_lock_with_dead_pid_is_cleared(self, deployment, monkeypatch):
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
         new = deployment.push_commit()
-        lock = deployment.path / ".auto-update.lock"
+        lock = deployment.path / ".auto-update.lock.d"
         lock.mkdir()
         dead = subprocess.Popen(["true"])
         dead.wait()
@@ -336,6 +570,11 @@ class TestLocking:
         assert deployment.head() == new
         assert not lock.exists()
 
-    def test_lock_released_after_run(self, deployment):
-        deployment.run()
-        assert not (deployment.path / ".auto-update.lock").exists()
+
+def test_default_database_url_matches_app():
+    """The script resolves the database the way app.py does; keep them in step."""
+    app_source = (ROOT / "app.py").read_text()
+    script_source = SCRIPT.read_text()
+    assert "os.environ.get('DATABASE_URL', 'sqlite:///wedding_organizer.db')" in app_source
+    assert "DEFAULT_DATABASE_URL='sqlite:///wedding_organizer.db'" in script_source
+    assert "WORKDIR /app\n" in (ROOT / "Dockerfile").read_text()

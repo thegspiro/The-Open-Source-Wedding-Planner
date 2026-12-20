@@ -105,11 +105,14 @@ If you started the stack from the **Compose Manager** plugin's UI rather than wi
 
 Click **Run Script** once to check it works; it should log `Already up to date`. Results are written to `/mnt/user/appdata/wedding-organizer/logs/auto-update.log`, and pre-update database backups go to `/mnt/user/appdata/wedding-organizer/backups/`.
 
-User Scripts runs as `root`. Unraid keeps root's home directory in memory, so if the log reports `dubious ownership`, put the fix in the user script itself, before the update line:
+User Scripts runs as `root`, so the script runs code from the clone as `root`. Keep the clone owned by `root` and not writable by other users. If you cloned it from the Unraid terminal in step 4 of Option C, it already is, because the terminal logs in as `root`. If the log reports `dubious ownership`, fix the ownership once from the Unraid terminal rather than telling git to trust the directory:
 
 ```bash
-git config --global --add safe.directory /mnt/user/appdata/wedding-organizer
+chown -R root:root /mnt/user/appdata/wedding-organizer
+chmod -R go-w /mnt/user/appdata/wedding-organizer
 ```
+
+If an update fails, the previous version is restored and that commit is not tried again until newer commits arrive; delete `/mnt/user/appdata/wedding-organizer/.auto-update.failed` to retry it sooner. If the array is stopped or the server reboots during an update, the next run rolls back to the previous version first. See [Automatic Nightly Updates](../INSTALL.md#automatic-nightly-updates-docker-compose) for both.
 
 ### Accessing on Unraid
 
