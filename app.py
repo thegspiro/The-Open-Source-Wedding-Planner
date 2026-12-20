@@ -1563,7 +1563,8 @@ def ceremony_view(wedding_id):
     included_elements = WeddingElement.query.filter_by(wedding_id=wedding_id).all()
     return render_template('ceremony/view.html', wedding=wedding, ceremony=ceremony,
                          timeline_items=timeline_items, readings=readings,
-                         included_elements=included_elements)
+                         included_elements=included_elements,
+                         **_inspiration_context(wedding, 'ceremony_view'))
 
 @app.route('/wedding/<int:wedding_id>/ceremony/edit', methods=['GET', 'POST'])
 @login_required
@@ -1736,7 +1737,8 @@ def reception_view(wedding_id):
     menu_items = reception.menu_items if reception else []
     tables = reception.seating_tables if reception else []
     return render_template('reception/view.html', wedding=wedding, reception=reception,
-                         timeline_items=timeline_items, menu_items=menu_items, tables=tables)
+                         timeline_items=timeline_items, menu_items=menu_items, tables=tables,
+                         **_inspiration_context(wedding, 'reception_view'))
 
 @app.route('/wedding/<int:wedding_id>/reception/edit', methods=['GET', 'POST'])
 @login_required
@@ -2485,7 +2487,8 @@ def registry_delete(wedding_id, item_id):
 def attire_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     items = wedding.attire
-    return render_template('attire/view.html', wedding=wedding, items=items)
+    return render_template('attire/view.html', wedding=wedding, items=items,
+                         **_inspiration_context(wedding, 'attire_view'))
 
 @app.route('/wedding/<int:wedding_id>/attire/add', methods=['GET', 'POST'])
 @login_required
@@ -2563,7 +2566,8 @@ def honeymoon_view(wedding_id):
     itinerary = sorted(honeymoon.itinerary_items, key=lambda x: x.day_number) if honeymoon else []
     packing = honeymoon.packing_items if honeymoon else []
     return render_template('honeymoon/view.html', wedding=wedding, honeymoon=honeymoon,
-                         itinerary=itinerary, packing=packing)
+                         itinerary=itinerary, packing=packing,
+                         **_inspiration_context(wedding, 'honeymoon_view'))
 
 @app.route('/wedding/<int:wedding_id>/honeymoon/edit', methods=['GET', 'POST'])
 @login_required
@@ -2627,7 +2631,8 @@ def honeymoon_packing_delete(wedding_id, item_id):
 def branding_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     branding = wedding.branding
-    return render_template('branding/view.html', wedding=wedding, branding=branding)
+    return render_template('branding/view.html', wedding=wedding, branding=branding,
+                         **_inspiration_context(wedding, 'branding_view'))
 
 @app.route('/wedding/<int:wedding_id>/branding/edit', methods=['GET', 'POST'])
 @login_required
@@ -3033,7 +3038,8 @@ def itinerary_import_people(wedding_id):
 def photos_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     shots = wedding.photo_shots
-    return render_template('photos/view.html', wedding=wedding, shots=shots)
+    return render_template('photos/view.html', wedding=wedding, shots=shots,
+                         **_inspiration_context(wedding, 'photos_view'))
 
 @app.route('/wedding/<int:wedding_id>/photos/add', methods=['GET', 'POST'])
 @login_required
@@ -3152,6 +3158,27 @@ def _render_idea_form(wedding, idea, values, errors, return_to):
         tasks=Task.query.filter_by(wedding_id=wedding.id).order_by(Task.title).all(),
         shots=PhotoShot.query.filter_by(wedding_id=wedding.id).order_by(PhotoShot.description).all(),
     )
+
+
+def _ideas_for_page(wedding, endpoint):
+    """Up to 6 saved ideas for a module page, favorites first, plus the full count."""
+    areas = INSPIRATION_AREA_PAGES[endpoint]
+    query = InspirationIdea.query.filter(
+        InspirationIdea.wedding_id == wedding.id, InspirationIdea.area.in_(areas))
+    ideas = query.order_by(
+        InspirationIdea.is_favorite.desc(), InspirationIdea.created_at.desc(),
+        InspirationIdea.id.desc()).limit(6).all()
+    return ideas, query.count()
+
+
+def _inspiration_context(wedding, endpoint):
+    """Template variables for the "Saved inspiration" section; opts in to images."""
+    allow_external_images()
+    ideas, total = _ideas_for_page(wedding, endpoint)
+    return {
+        'inspiration_ideas': ideas, 'inspiration_total': total,
+        'inspiration_endpoint': endpoint, 'inspiration_areas': list(INSPIRATION_AREA_PAGES[endpoint]),
+    }
 
 
 @app.route('/wedding/<int:wedding_id>/inspiration')
@@ -3311,7 +3338,8 @@ def music_delete(wedding_id, song_id):
 def flowers_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     items = wedding.floral_items
-    return render_template('flowers/view.html', wedding=wedding, items=items)
+    return render_template('flowers/view.html', wedding=wedding, items=items,
+                         **_inspiration_context(wedding, 'flowers_view'))
 
 @app.route('/wedding/<int:wedding_id>/flowers/add', methods=['GET', 'POST'])
 @login_required
@@ -3352,7 +3380,8 @@ def flowers_delete(wedding_id, item_id):
 def invitations_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     items = wedding.invitations
-    return render_template('invitations/view.html', wedding=wedding, items=items)
+    return render_template('invitations/view.html', wedding=wedding, items=items,
+                         **_inspiration_context(wedding, 'invitations_view'))
 
 @app.route('/wedding/<int:wedding_id>/invitations/add', methods=['GET', 'POST'])
 @login_required
@@ -3523,7 +3552,8 @@ def license_edit(wedding_id):
 def hair_makeup_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     appointments = wedding.hair_makeup
-    return render_template('hair_makeup/view.html', wedding=wedding, appointments=appointments)
+    return render_template('hair_makeup/view.html', wedding=wedding, appointments=appointments,
+                         **_inspiration_context(wedding, 'hair_makeup_view'))
 
 @app.route('/wedding/<int:wedding_id>/hair-makeup/add', methods=['GET', 'POST'])
 @login_required
@@ -4483,7 +4513,8 @@ def favors_view(wedding_id):
     total_cost = sum(f.total_cost or 0 for f in favors)
     assembled_count = sum(1 for f in favors if f.assembled)
     return render_template('favors/view.html', wedding=wedding, favors=favors,
-                         total_cost=total_cost, assembled_count=assembled_count)
+                         total_cost=total_cost, assembled_count=assembled_count,
+                         **_inspiration_context(wedding, 'favors_view'))
 
 @app.route('/wedding/<int:wedding_id>/favors/add', methods=['GET', 'POST'])
 @login_required
@@ -8035,7 +8066,8 @@ def signage_view(wedding_id):
     }
     return render_template('signage/view.html', wedding=wedding, items=items,
                          ceremony_items=ceremony_items, reception_items=reception_items,
-                         directional_items=directional_items, other_items=other_items, stats=stats)
+                         directional_items=directional_items, other_items=other_items, stats=stats,
+                         **_inspiration_context(wedding, 'signage_view'))
 
 @app.route('/wedding/<int:wedding_id>/signage/add', methods=['GET', 'POST'])
 @login_required
