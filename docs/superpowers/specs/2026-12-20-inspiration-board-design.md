@@ -146,7 +146,7 @@ Content-Security-Policy:
 
 - Grid of cards: picture (or host-name fallback), title, area badge,
   favorite/decided markers, notes preview, linked vendor/task/shot names.
-- Filters: area, favorites only, decided only (query-string, server-side).
+- Filters: area (may repeat, so a module covering two areas can link to both), favorites only, decided only (query-string, server-side).
 - Add / edit / delete pages; favorite and decided toggles are POST forms
   with CSRF, like `photos_toggle`.
 - Follows existing module conventions: `@login_required`,
@@ -189,8 +189,10 @@ Content-Security-Policy:
 - `import_wedding_json` merges into the current wedding and today keeps no
   old-to-new ID maps (the generic `model_map` loop for tasks and photo shots
   doesn't flush; the vendor loop flushes but discards the mapping). Add those
-  maps, using the `id` values already present in export files, so ideas can
-  be remapped.
+  maps so ideas can be remapped. `_serialize_model` strips `id` from every
+  exported row today, so the export must start including `id` for tasks,
+  photo shots, vendors and ideas. That is additive: older files without IDs
+  still import, with idea references cleared.
 - `import_wedding_json` restores ideas, re-validating every URL with the same
   helper, and remaps `vendor_id` / `task_id` / `photo_shot_id` to the newly
   imported rows. A reference that can't be remapped is cleared, not imported

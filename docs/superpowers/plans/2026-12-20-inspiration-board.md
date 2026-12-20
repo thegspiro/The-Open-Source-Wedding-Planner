@@ -273,7 +273,7 @@ git commit -m "Allow external images only on views that opt in"
 **Interfaces:**
 - Consumes: `validate_external_url`, `url_host` (Task 1); `InspirationIdea`, `INSPIRATION_AREAS`, `INSPIRATION_AREA_PAGES` (Task 2); `allow_external_images()` (Task 3).
 - Produces these routes. All are `@login_required`, use `get_wedding_or_403` / `get_entity_or_404(InspirationIdea, idea_id, wedding_id)`, and leave role checks to `enforce_wedding_access`:
-  - `GET /wedding/<int:wedding_id>/inspiration` → `inspiration_view`. Query args: `area` (ignored if unknown), `favorites=1`, `decided=1`. Orders by `created_at` descending.
+  - `GET /wedding/<int:wedding_id>/inspiration` → `inspiration_view`. Query args: `area`, which may repeat (`request.args.getlist('area')`; unknown values are dropped; none means all areas), `favorites=1`, `decided=1`. Orders by `created_at` descending.
   - `GET, POST /wedding/<int:wedding_id>/inspiration/add` → `inspiration_add`. GET args `area`, `shot_id` and `return_to` prefill the form.
   - `GET, POST /wedding/<int:wedding_id>/inspiration/<int:idea_id>/edit` → `inspiration_edit`.
   - `POST /wedding/<int:wedding_id>/inspiration/<int:idea_id>/delete` → `inspiration_delete`.
@@ -309,7 +309,7 @@ Use `populated_client`, `roles` and `two_tenants`/`outsider_client` from `confte
 - `test_foreign_vendor_task_shot_rejected`: create a second wedding with a vendor, task and shot. Posting their IDs gives 200 with the error, and no row.
 - `test_edit_clearing_image_keeps_link` and `test_edit_clearing_both_is_rejected` (Review Focus 3).
 - `test_toggles_flip_flags` (favorite, decided) and `test_delete_removes_row`.
-- `test_board_filters`: `?area=flowers` shows only the flowers idea's title; `?favorites=1` shows none until one is favorited.
+- `test_board_filters`: `?area=flowers` shows only the flowers idea's title; `?area=flowers&area=photography` shows both; `?area=bogus` shows all; `?favorites=1` shows none until one is favorited.
 - `test_board_renders_safe_markup`: the response contains `rel="noopener noreferrer nofollow"`, `referrerpolicy="no-referrer"`, and the host text `pinterest.com`. A title of `<script>alert(1)</script>` appears escaped as `&lt;script&gt;`.
 - `test_board_csp_allows_https_images`: the CSP header contains `img-src 'self' data: https:;`.
 - `test_viewer_can_read_but_not_write` (Review Focus 4): the viewer gets 200 on GET `/inspiration`, and 403 on POST add, edit, delete and both toggles.
@@ -361,7 +361,7 @@ git commit -m "Add Inspiration board with add, edit, delete and filters"
   - the heading "Saved inspiration";
   - the cards via `_card.html`, with `return_to=inspiration_endpoint`;
   - an "+ Add idea" button linking to `inspiration_add` with `area` set to the endpoint's first area and `return_to` set to the endpoint;
-  - "See all N on the board" when total > 6, linking to `inspiration_view` filtered by the first area;
+  - "See all N on the board" when total > 6, linking to `inspiration_view` filtered by **every** area of that endpoint (for example `?area=reception&area=cake`);
   - when there are no ideas, a one-line hint and the button.
 
 - [ ] **Step 1: Write the failing tests**
@@ -369,6 +369,7 @@ git commit -m "Add Inspiration board with add, edit, delete and filters"
 - `test_each_module_page_shows_its_section`: parametrized over `INSPIRATION_AREA_PAGES`. GET the page as the populated owner → 200; the body contains "Saved inspiration"; the CSP contains `https:`.
 - `test_flowers_page_lists_flowers_idea_only`: the flowers idea's title is on `/flowers`, and the photography idea's title isn't.
 - `test_reception_page_includes_cake_ideas`.
+- `test_see_all_link_keeps_every_area`: with 8 cake ideas and no reception ideas, `/reception` shows 6 cards and a "See all 8" link whose URL has both `area=reception` and `area=cake`. Following that link shows all 8 titles.
 - `test_section_caps_at_six_with_see_all_link`: with 8 flowers ideas, 6 cards render and the body contains "See all 8 on the board".
 - `test_csp_unchanged_on_unrelated_page`: `/wedding/<id>/guests` still sends `img-src 'self' data:;`.
 
@@ -490,7 +491,8 @@ git commit -m "Keep inspiration ideas when tasks are bulk-deleted"
 - Test: `tests/test_export_import.py` (extend)
 
 **Interfaces:**
-- Export: adds `'inspiration_ideas': [_serialize_model(i, exclude=exclude_fk) for i in wedding.inspiration_ideas]`. `export_version` stays `'1.0'`.
+- `_serialize_model(obj, exclude=None, keep_id=False) -> dict`: a new keyword. It still drops `id` by default; with `keep_id=True` it keeps `id`. Every existing call is unchanged.
+- Export: the `tasks`, `photo_shots` and `vendors` entries pass `keep_id=True`. Today `_serialize_model` always strips `id`, so older export files have no IDs. Adds `'inspiration_ideas': [_serialize_model(i, exclude=exclude_fk, keep_id=True) for i in wedding.inspiration_ideas]`. `export_version` stays `'1.0'`: the new keys are additive, and import already ignores keys it doesn't know.
 - Import:
   - Keep `id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}`, mapping old id to new id.
   - In the generic `model_map` loop, for the `tasks` and `photo_shots` keys only: after `db.session.add(obj)`, if `item_data.get('id')` is an int, `db.session.flush()` and record the mapping.
@@ -508,6 +510,8 @@ git commit -m "Keep inspiration ideas when tasks are bulk-deleted"
 - [ ] **Step 1: Write the failing tests**
 
 - `test_export_includes_inspiration_ideas`: the export JSON has `inspiration_ideas` with the populated ideas' titles, `photo_shot_id`, `vendor_id` and `task_id`.
+- `test_export_includes_source_ids`: every entry in `tasks`, `photo_shots` and `vendors` has an integer `id`. Entries in other lists (for example `guests`) still have no `id`.
+- `test_import_file_without_ids_clears_references`: a file whose tasks, shots and vendors have no `id` imports the ideas with all three references `None`, and doesn't crash.
 - `test_round_trip_remaps_references`: export the populated wedding, then import into a fresh second wedding. The imported idea's `photo_shot`, `vendor` and `task` belong to the second wedding and have the same description, business name and title as the originals.
 - `test_import_rejects_javascript_urls`: a crafted file with `link_url: "javascript:alert(1)"` and no image skips that idea and flashes "skipped".
 - `test_import_old_file_without_key`: a file without `inspiration_ideas` imports exactly as before; the idea count is unchanged.
