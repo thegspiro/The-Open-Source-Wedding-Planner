@@ -259,11 +259,14 @@
         'ceremony': 'Ceremony',
         'portraits': 'Portraits',
         'reception': 'Reception',
-        'detail': 'Detail Shots'
+        'detail': 'Detail Shots',
+        'other': 'Other'
     } %}
+    {# Shots with no category or one outside the list above (imports can store either) go under "Other" so none are hidden. #}
+    {% set other_shots = shots|rejectattr('category', 'in', categories)|list %}
 
-    {% for category in categories %}
-    {% set category_shots = shots|selectattr('category', 'equalto', category)|list %}
+    {% for category in categories + ['other'] %}
+    {% set category_shots = other_shots if category == 'other' else shots|selectattr('category', 'equalto', category)|list %}
     {% if category_shots %}
     <div class="category-section">
         <h2>{{ category_labels[category] }}</h2>

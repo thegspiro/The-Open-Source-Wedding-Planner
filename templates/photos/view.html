@@ -11,10 +11,12 @@
 
 {% if shots %}
 {% set categories = ['getting_ready', 'ceremony', 'portraits', 'reception', 'detail'] %}
-{% set category_labels = {'getting_ready': 'Getting Ready', 'ceremony': 'Ceremony', 'portraits': 'Portraits', 'reception': 'Reception', 'detail': 'Detail'} %}
+{% set category_labels = {'getting_ready': 'Getting Ready', 'ceremony': 'Ceremony', 'portraits': 'Portraits', 'reception': 'Reception', 'detail': 'Detail', 'other': 'Other'} %}
+{# Shots with no category or one outside the list above (imports can store either) go under "Other" so none are hidden. #}
+{% set other_shots = shots|rejectattr('category', 'in', categories)|list %}
 
-{% for category in categories %}
-{% set category_shots = shots|selectattr('category', 'equalto', category)|list %}
+{% for category in categories + ['other'] %}
+{% set category_shots = other_shots if category == 'other' else shots|selectattr('category', 'equalto', category)|list %}
 {% if category_shots %}
 <div class="module-section">
     <h2>{{ category_labels[category] }}</h2>

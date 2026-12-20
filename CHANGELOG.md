@@ -20,6 +20,9 @@ All notable changes to the Wedding Organizer are documented in this file.
 ### Upgrade notes
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
 
+### Fixed
+- **Photo shot list**: shots with no category, or a category outside the five standard ones (a JSON import can store either), were missing from the shot list page and the printed or PDF shot list, though they still appeared in the CSV export. They now appear under an "Other" heading after the standard categories, with their reference links. No schema change.
+
 ---
 
 ## [2.10.0] - 2026-04-06 — Enhanced Data Capture & Template Integration
