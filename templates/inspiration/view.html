@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Inspiration Board - {{ wedding.couple_names }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Inspiration Board</h1>
+    <div class="header-actions">
+        <a href="{{ url_for('inspiration_add', wedding_id=wedding.id) }}" class="btn-primary">+ Add Idea</a>
+    </div>
+</div>
+
+{% if has_any %}
+<form method="GET" action="{{ url_for('inspiration_view', wedding_id=wedding.id) }}" class="module-section idea-filters">
+    <div class="form-group">
+        <label for="filter-area">Area</label>
+        <select id="filter-area" name="area">
+            <option value="">All areas</option>
+            {% for key, label in areas %}
+            <option value="{{ key }}" {% if key in selected_areas %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label><input type="checkbox" id="filter-favorites" name="favorites" value="1" {% if favorites_only %}checked{% endif %}> Favorites only</label>
+    </div>
+    <div class="form-group">
+        <label><input type="checkbox" id="filter-decided" name="decided" value="1" {% if decided_only %}checked{% endif %}> Decided only</label>
+    </div>
+    <div class="form-actions">
+        <button type="submit" class="btn-secondary btn-small">Filter</button>
+        <a href="{{ url_for('inspiration_view', wedding_id=wedding.id) }}" class="btn-secondary btn-small">Clear</a>
+    </div>
+</form>
+
+{% if ideas %}
+<div class="dashboard-grid idea-grid">
+    {% for idea in ideas %}
+    {% include "inspiration/_card.html" %}
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <h2>No ideas match these filters</h2>
+    <p><a href="{{ url_for('inspiration_view', wedding_id=wedding.id) }}">Show all ideas</a></p>
+</div>
+{% endif %}
+
+{% else %}
+<div class="empty-state">
+    <h2>No Saved Ideas Yet</h2>
+    <p>Save the looks, poses and details you love so you can find them again and show your vendors.</p>
+    <p>Paste the link to the page you found it on. To show a picture on the card, right-click the picture
+       (or press and hold on a phone), choose <strong>Copy image address</strong>, and paste it into the image field.</p>
+    <a href="{{ url_for('inspiration_add', wedding_id=wedding.id) }}" class="btn-primary">+ Add Your First Idea</a>
+</div>
+{% endif %}
+
+<div class="page-actions">
+    <a href="{{ url_for('more_modules', wedding_id=wedding.id) }}" class="btn-secondary">&#8592; Back to More Modules</a>
+</div>
+{% endblock %}

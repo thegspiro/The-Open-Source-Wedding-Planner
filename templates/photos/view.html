@@ -33,6 +33,29 @@
             {% if shot.notes %}
             <p><strong>Notes:</strong> {{ shot.notes }}</p>
             {% endif %}
+            <div class="shot-references">
+                <h3>References</h3>
+                {% set references = shot_refs.get(shot.id, []) %}
+                {% if references %}
+                <ul class="shot-reference-list">
+                    {% for idea in references %}
+                    {% include "inspiration/_shot_reference.html" %}
+                    {% endfor %}
+                </ul>
+                {% endif %}
+                <a href="{{ url_for('inspiration_add', wedding_id=wedding.id, area='photography', shot_id=shot.id, return_to='photos_view') }}" class="btn-secondary btn-small">+ Add reference</a>
+                {% if attachable_ideas %}
+                <form method="POST" action="{{ url_for('photos_attach_reference', wedding_id=wedding.id, shot_id=shot.id) }}" class="form-inline shot-reference-attach">
+                    <label for="attach-idea-{{ shot.id }}">Attach existing idea</label>
+                    <select id="attach-idea-{{ shot.id }}" name="idea_id" required>
+                        {% for option in attachable_ideas %}
+                        <option value="{{ option.id }}">{{ option.title }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn-secondary btn-small">Attach</button>
+                </form>
+                {% endif %}
+            </div>
             <div class="form-actions">
                 <form method="POST" action="{{ url_for('photos_toggle', wedding_id=wedding.id, shot_id=shot.id) }}" class="form-inline">
                     <button type="submit" class="btn-small {% if shot.captured %}btn-primary{% else %}btn-secondary{% endif %}">
@@ -57,6 +80,8 @@
     <a href="{{ url_for('photos_add', wedding_id=wedding.id) }}" class="btn-primary">+ Add Your First Shot</a>
 </div>
 {% endif %}
+
+{% include "inspiration/_section.html" %}
 
 <div class="page-actions">
     <a href="{{ url_for('wedding_dashboard', wedding_id=wedding.id) }}" class="btn-secondary">&#8592; Back to Dashboard</a>

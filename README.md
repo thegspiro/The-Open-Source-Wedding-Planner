@@ -26,6 +26,7 @@ A comprehensive Docker-based wedding planning application built with Python Flas
 18. **💌 Invitations** - Wording templates and stationery checklist
 19. **📋 RSVP Portal** - Public guest-facing RSVP with token-based access
 20. **🖨️ Print Pages** - Timeline, seating, vendor contacts, emergency contacts, shot list
+21. **💡 Inspiration Board** - Save pasted links and an optional externally hosted image per idea, filter by area, see them on the matching module pages, and attach them to individual poses on the photo shot list
 
 ---
 

@@ -17,7 +17,7 @@ from models import (
     CeremonyTimelineItem, Comment, ContingencyPlan, CustomRsvpAnswer,
     CustomRsvpQuestion, DayOfContact, DayOfTask, DayOfTimelineItem,
     EmergencyKitItem, FloralItem, Gift, Guest, GuestGroup, HairMakeup,
-    Honeymoon, HoneymoonItinerary, InventoryBin, InventoryItem, Invitation,
+    Honeymoon, HoneymoonItinerary, InspirationIdea, InventoryBin, InventoryItem, Invitation,
     MarriageLicense, MenuItem, NameChangeTask, PackingItem, PackingListItem,
     Person, PhotoShot, PreWeddingEvent, Reception, ReceptionTimelineItem,
     RegistryItem, RehearsalDinner, SeatingPreference, SeatingTable, SignageItem,
@@ -326,9 +326,11 @@ def populated_wedding(app, database):
         _db.session.flush()
         _db.session.add(WeddingElement(wedding_id=wid, element_id=element.id))
 
+        dj_task = Task(wedding_id=wid, title="Book the DJ", due_date=soon, category="vendors")
+        shot = PhotoShot(wedding_id=wid, description="Couple with grandparents")
         _db.session.add_all([
             Person(wedding_id=wid, name="Alex Rivera"),
-            Task(wedding_id=wid, title="Book the DJ", due_date=soon, category="vendors"),
+            dj_task,
             Task(wedding_id=wid, title="Send invitations", due_date=soon + timedelta(days=7),
                  completed=True),
             BridalPartyMember(wedding_id=wid, name="Jordan Lee", role="Maid of Honor"),
@@ -339,7 +341,7 @@ def populated_wedding(app, database):
             DayOfTimelineItem(wedding_id=wid, title="Hair and makeup", order=1),
             DayOfContact(wedding_id=wid, name="Riley Chen", role="Coordinator"),
             DayOfTask(wedding_id=wid, task="Set out place cards"),
-            PhotoShot(wedding_id=wid, description="Couple with grandparents"),
+            shot,
             Song(wedding_id=wid, title="First Dance Song", moment="first_dance"),
             FloralItem(wedding_id=wid, item_type="bouquet"),
             Invitation(wedding_id=wid, item_type="save_the_date"),
@@ -370,6 +372,17 @@ def populated_wedding(app, database):
         ])
         _db.session.flush()
 
+        ideas = [
+            InspirationIdea(wedding_id=wid, title="Grandparents portrait", area="photography",
+                            link_url="https://pin.it/abc123",
+                            image_url="https://i.pinimg.com/736x/aa/bb/cc.jpg",
+                            vendor_id=vendor.id, task_id=dj_task.id, photo_shot_id=shot.id),
+            InspirationIdea(wedding_id=wid, title="Wild meadow bouquet", area="flowers",
+                            link_url="https://example.com/meadow-bouquet"),
+        ]
+        _db.session.add_all(ideas)
+        _db.session.flush()
+
         _db.session.add_all([
             HoneymoonItinerary(honeymoon_id=honeymoon.id, day_number=1, location="Lisbon"),
             PackingItem(honeymoon_id=honeymoon.id, item_name="Passport"),
@@ -390,6 +403,8 @@ def populated_wedding(app, database):
             "guest_ids": [g.id for g in guests],
             "table_ids": [table_a.id, table_b.id],
             "vendor_id": vendor.id,
+            "idea_ids": [i.id for i in ideas],
+            "shot_id": shot.id,
         }
 
 
