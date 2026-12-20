@@ -10,15 +10,12 @@
 
 {% if has_any %}
 <form method="GET" action="{{ url_for('inspiration_view', wedding_id=wedding.id) }}" class="module-section idea-filters">
-    <div class="form-group">
-        <label for="filter-area">Area</label>
-        <select id="filter-area" name="area">
-            <option value="">All areas</option>
-            {% for key, label in areas %}
-            <option value="{{ key }}" {% if key in selected_areas %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-    </div>
+    <fieldset class="form-group idea-area-filter">
+        <legend>Areas</legend>
+        {% for key, label in areas %}
+        <label><input type="checkbox" id="filter-area-{{ key }}" name="area" value="{{ key }}" {% if key in selected_areas %}checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+    </fieldset>
     <div class="form-group">
         <label><input type="checkbox" id="filter-favorites" name="favorites" value="1" {% if favorites_only %}checked{% endif %}> Favorites only</label>
     </div>

@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from models import InspirationIdea, PhotoShot, db
+from models import ActivityLog, InspirationIdea, PhotoShot, db
 
 EXTERNAL_IMG = re.compile(r'<img[^>]+src="https?:', re.IGNORECASE)
 
@@ -96,10 +96,71 @@ def test_detach_idea_not_on_that_shot_404s(app, populated_client):
 def test_attach_with_bad_idea_id_changes_nothing(app, populated_client):
     client, populated = populated_client
     wid, shot_id = populated["wedding_id"], populated["shot_id"]
-    for bad in ("", "abc", "99999999999999999999999"):
+    attached = populated["idea_ids"][0]
+    loose = _make_idea(app, wid, title="Loose pose")
+    for bad in ("", "abc", "0", "-1", "99999999999999999999999"):
         resp = client.post(f"/wedding/{wid}/photos/{shot_id}/references/attach",
                            data={"idea_id": bad})
-        assert resp.status_code in (302, 404)
+        assert resp.status_code == 302, bad
+    assert _idea(app, attached) == shot_id
+    assert _idea(app, loose) is None
+
+
+def _log_count(app, wid):
+    with app.app_context():
+        return ActivityLog.query.filter_by(wedding_id=wid).count()
+
+
+def test_attach_does_not_move_idea_already_on_another_shot(app, populated_client):
+    # Two tabs: the idea was attached to shot A in one; the other still offers it.
+    client, populated = populated_client
+    wid, shot_a = populated["wedding_id"], populated["shot_id"]
+    shot_b = _make_shot(app, wid)
+    idea_id = _make_idea(app, wid, title="Two tab idea")
+    client.post(f"/wedding/{wid}/photos/{shot_a}/references/attach",
+                data={"idea_id": str(idea_id)})
+    assert _idea(app, idea_id) == shot_a
+    logs = _log_count(app, wid)
+
+    resp = client.post(f"/wedding/{wid}/photos/{shot_b}/references/attach",
+                       data={"idea_id": str(idea_id)}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert ("That idea is already attached to a shot or isn't a photography idea."
+            in unescape(resp.get_data(as_text=True)))
+    assert _idea(app, idea_id) == shot_a
+    assert _log_count(app, wid) == logs
+
+
+def test_attach_rejects_non_photography_idea(app, populated_client):
+    client, populated = populated_client
+    wid, shot_id = populated["wedding_id"], populated["shot_id"]
+    flowers = populated["idea_ids"][1]
+    logs = _log_count(app, wid)
+    resp = client.post(f"/wedding/{wid}/photos/{shot_id}/references/attach",
+                       data={"idea_id": str(flowers)}, follow_redirects=True)
+    assert "already attached to a shot or isn&#39;t a photography idea" in resp.get_data(as_text=True)
+    assert _idea(app, flowers) is None
+    assert _log_count(app, wid) == logs
+
+
+def test_attach_picker_shows_host_and_saved_date(app, populated_client):
+    client, populated = populated_client
+    wid = populated["wedding_id"]
+    loose = _make_idea(app, wid, title="Hosted pose", link_url=None,
+                       image_url="https://images.example.org/p.jpg")
+    with app.app_context():
+        saved = db.session.get(InspirationIdea, loose).created_at.strftime('%b %d, %Y')
+    body = unescape(client.get(f"/wedding/{wid}/photos").get_data(as_text=True))
+    assert f'<option value="{loose}">Hosted pose — images.example.org ({saved})</option>' in body
+
+
+def test_print_shot_list_keeps_strict_csp(populated_client):
+    client, populated = populated_client
+    resp = client.get(f"/wedding/{populated['wedding_id']}/print/shot-list")
+    assert resp.status_code == 200
+    csp = resp.headers["Content-Security-Policy"]
+    assert "img-src 'self' data:;" in csp
+    assert "https:" not in csp.split("img-src", 1)[1].split(";", 1)[0]
 
 
 def test_attach_idea_from_other_wedding_404s(app, populated_client, two_tenants):
@@ -173,8 +234,8 @@ def test_attach_select_lists_only_unattached_photography_ideas(app, populated_cl
     _make_idea(app, wid, title="Flower idea", area="flowers")
     body = client.get(f"/wedding/{wid}/photos").get_data(as_text=True)
     assert "Attach existing idea" in body
-    assert f'<option value="{loose}">Loose pose idea</option>' in body
-    assert ">Flower idea</option>" not in body
+    assert f'<option value="{loose}">Loose pose idea — example.com (' in unescape(body)
+    assert "Flower idea" not in body
     assert f'<option value="{populated["idea_ids"][0]}">' not in body
 
 

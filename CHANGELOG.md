@@ -11,7 +11,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Saved inspiration** section (up to 6 ideas, favorites first) on the matching module pages
 - **Per-pose references** on the photo shot list: attach or detach an idea; printouts and the shot-list PDF show link text, not pictures
 - Shot list CSV export has a trailing `Reference links` column
-- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (older files import ideas with those links cleared)
+- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
 
 - **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
 
@@ -22,6 +22,9 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Unraid template**: `SECRET_KEY` no longer has a prefilled value; it is required and masked
 - **`SECRET_KEY_FILE` is now read** when `SECRET_KEY` is unset, as the Docker Swarm guide already documented. Before, the app ignored it and the documented Swarm stack ran with the built-in development key
 
+### Fixed
+- Wedding JSON import no longer fails with a server error when a row is missing a required field (for example a task without `due_date`): that row is skipped and counted in the import message, and the rest of the file imports. If the database rejects the import, nothing from the file is kept and a plain error is shown
+
 ### Upgrade notes
 - **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
@@ -29,6 +32,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 ### Fixed
 - **Unraid template**: pointed at a Docker Hub image that was never published, so installs failed at the pull. It now uses the GHCR image. Updating a template install does not migrate the database by itself; see the Unraid update steps in docs/DEPLOYMENT-GUIDES.md.
 - **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
+- **Photo shot list**: shots with no category, or a category outside the five standard ones (a JSON import can store either), were missing from the shot list page and the printed or PDF shot list, though they still appeared in the CSV export. They now appear under an "Other" heading after the standard categories, with their reference links. No schema change.
 
 ---
 
