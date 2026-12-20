@@ -72,6 +72,9 @@ RETRY=''
 UPDATING=0
 ROLLING_BACK=0
 NEW_IMAGE_BUILT=0
+# before_stop until the app is about to be stopped, then stopping. A run
+# interrupted before the stop is recovered without stopping the app.
+PHASE=before_stop
 OLD_REV=''
 NEW_REV=''
 DB_FILE=''
@@ -360,6 +363,7 @@ write_state() {
         printf 'DB_FILE=%s\n' "$DB_FILE"
         printf 'BACKUP_FILE=%s\n' "$BACKUP_FILE"
         printf 'RETRY=%s\n' "$RETRY"
+        printf 'PHASE=%s\n' "$PHASE"
     } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE" && sync
 }
 
@@ -381,6 +385,13 @@ load_state() {
     BACKUP_FILE=$(state_value BACKUP_FILE)
     RETRY=$(state_value RETRY)
     case "$RETRY" in ''|retry) ;; *) return 1 ;; esac
+    # A record without a phase may come from after the stop: roll back fully.
+    PHASE=$(state_value PHASE)
+    case "$PHASE" in
+        before_stop|stopping) ;;
+        '') PHASE=stopping ;;
+        *) return 1 ;;
+    esac
     is_commit_id "$OLD_REV" || return 1
     if [ -n "$BACKUP_FILE" ]; then
         case "$BACKUP_FILE" in
@@ -451,9 +462,14 @@ roll_back() {
     fi
     if [ -n "$BACKUP_FILE" ]; then
         failed_copy="$BACKUP_DIR/wedding_organizer_failed_update_${TIMESTAMP}.db"
-        if (umask 077 && cp "$DB_FILE" "$failed_copy"); then
-            log INFO "Kept the database as it was after the failed update: $failed_copy"
+        # Changes saved by the new version exist only in this copy once the
+        # backup is restored, so the restore waits until the copy is whole.
+        if ! (umask 077 && cp "$DB_FILE" "$failed_copy") || ! sync || ! cmp -s "$DB_FILE" "$failed_copy"; then
+            rm -f "$failed_copy"
+            log ERROR "ROLLBACK FAILED: could not keep a copy of the database as the failed update left it (in $BACKUP_DIR), so the backup was not restored over it. The app is stopped. Free up space there, then run this script again."
+            finish 2
         fi
+        log INFO "Kept the database as it was after the failed update: $failed_copy"
         # Move the failed database's side files away with its copy, so they
         # cannot be replayed into the restored database when it is opened.
         for suffix in -journal -wal -shm; do
@@ -503,6 +519,9 @@ roll_back() {
 # With "retry" as $2 the commit is not marked failed: the refusal was about
 # this server's settings, so the next run tries again once they are fixed.
 abandon_before_stop() {
+    # A signal from here on must not start a second rollback; the record
+    # stays until this finishes, so an interrupted run is recovered later.
+    ROLLING_BACK=1
     log ERROR "$1"
     # After a failed build the image is still the previous one, so only a
     # new image that was built must be replaced.
@@ -535,6 +554,9 @@ abandon_before_stop() {
 # shellcheck disable=SC2329  # called from the INT/TERM trap
 on_signal() {
     if [ "$UPDATING" -eq 1 ] && [ "$ROLLING_BACK" -eq 0 ]; then
+        if [ "$PHASE" = before_stop ]; then
+            abandon_before_stop "The update was interrupted."
+        fi
         roll_back "The update was interrupted."
     fi
     finish 1
@@ -608,6 +630,12 @@ if [ -f "$STATE_FILE" ]; then
         finish 2
     fi
     UPDATING=1
+    if [ "$PHASE" = before_stop ]; then
+        # The app was never stopped: put the code and image back around it.
+        # Whether a new image was built is not recorded, so always rebuild.
+        NEW_IMAGE_BUILT=1
+        abandon_before_stop "The previous update (to ${NEW_REV:-unknown}) did not finish; the app was not stopped." "$RETRY"
+    fi
     roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish." "$RETRY"
 fi
 
@@ -690,6 +718,11 @@ if [ "$RESOLVED_DB" != "$DB_FILE" ]; then
     abandon_before_stop "The new version would use $RESOLVED_DB, but the running app uses $DB_FILE (DATABASE_URL in .env or the volume changed). Restart the app with its current settings first, then update." retry
 fi
 
+PHASE=stopping
+if ! write_state; then
+    PHASE=before_stop
+    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the app is being stopped, so it was not."
+fi
 log INFO "Stopping the app."
 if ! run_logged compose stop "$SERVICE" || app_is_running; then
     roll_back "Could not stop the app."

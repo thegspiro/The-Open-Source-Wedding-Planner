@@ -51,6 +51,7 @@ pytestmark = pytest.mark.skipif(
 #   STUB_BASELINE_RC      exit status of the baseline step
 #   STUB_MIGRATE_RC       exit status of `flask db upgrade`
 #   STUB_MIGRATE_SLEEP    seconds the migration takes
+#   STUB_BUILD_SLEEP      seconds the first build takes
 #   STUB_STOP_FAIL_FROM   the first `compose stop` (1-based) that fails
 #   STUB_STUCK_RUNNING    report the container running even after a stop
 #   STUB_NOT_RUNNING      report no running container at all
@@ -97,6 +98,7 @@ case "$2" in
     exec) printf '%s' "${STUB_DATABASE_URL:-}" ;;
     build)
         n=$(count builds)
+        [ "$n" -eq 1 ] && sleep "${STUB_BUILD_SLEEP:-0}"
         if [ -n "${STUB_BUILD_FAIL_AFTER:-}" ] && [ "$n" -gt "$STUB_BUILD_FAIL_AFTER" ]; then exit 1; fi
         exit "${STUB_BUILD_RC:-0}" ;;
     stop)
@@ -138,7 +140,7 @@ STUB_VARS = (
     "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
     "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
-    "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC", "STUB_JOURNAL_MODE",
+    "STUB_LEAVE_JOURNAL", "STUB_SETTLE_RC", "STUB_JOURNAL_MODE", "STUB_BUILD_SLEEP",
 )
 
 
@@ -449,6 +451,75 @@ class TestRollback:
         assert deployment.head() == old
         assert not deployment.state_file.exists()
         assert deployment.failed_file.read_text().strip() == new
+        # The app was never stopped, so recovery must not stop it either.
+        calls = deployment.docker_calls()
+        assert not _ran(calls, "compose stop")
+        assert not _ran(calls, "compose up")
+
+    def test_recovery_before_the_stop_never_stops_the_app(self, deployment, monkeypatch):
+        """A failed rebuild of the old image must not turn into an outage."""
+        old = deployment.head()
+        (deployment.path / "instance" / "other.db").write_bytes(b"other")
+        monkeypatch.setenv("STUB_NEW_DATABASE_URL", "sqlite:///other.db")
+        monkeypatch.setenv("STUB_BUILD_FAIL_AFTER", "1")  # the old image will not build
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "PHASE=before_stop" in deployment.state_file.read_text()
+
+        result = deployment.run()  # still cannot build
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert deployment.state_file.exists()
+
+        monkeypatch.delenv("STUB_BUILD_FAIL_AFTER")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.head() == old
+        assert not deployment.state_file.exists()
+        assert not deployment.failed_file.exists()  # a settings refusal is retried
+        calls = deployment.docker_calls()
+        assert not _ran(calls, "compose stop")
+        assert not _ran(calls, "compose up")
+
+    def test_state_without_a_phase_is_rolled_back_fully(self, deployment):
+        """Records written before phases existed may come from after the stop."""
+        old = deployment.head()
+        new = deployment.push_commit()
+        _git(deployment.path, "pull", "--quiet", "--ff-only")
+        deployment.state_file.write_text(
+            f"OLD_REV={old}\nNEW_REV={new}\nDB_FILE={deployment.db}\nBACKUP_FILE=\nRETRY=\n"
+        )
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.head() == old
+        assert _ran(deployment.docker_calls(), "compose stop")
+
+    def test_restore_waits_for_a_whole_copy_of_the_failed_database(self, deployment, monkeypatch):
+        """Changes saved by the new version must survive a failed rollback copy."""
+        real_cp = shutil.which("cp")
+        fake_cp = deployment.bin_path / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do case "$a" in *failed_update*) exit 1 ;; esac; done\n'
+            f'exec "{real_cp}" "$@"\n'
+        )
+        fake_cp.chmod(0o755)
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "could not keep a copy" in result.stdout
+        migrated = deployment.db.read_bytes()
+        assert migrated != ORIGINAL_DB  # not restored over
+        assert deployment.state_file.exists()
+        assert not deployment.backups("failed_update")
+
+        fake_cp.unlink()
+        monkeypatch.delenv("STUB_MIGRATE_RC")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert deployment.backups("failed_update")[0].read_bytes() == migrated
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
     def test_database_this_user_cannot_write_is_not_updated(self, deployment):
@@ -775,6 +846,28 @@ class TestInterruption:
         runs = [c for c in deployment.raw_docker_calls() if c.startswith("compose run")]
         assert len(runs) == 4
         assert all(re.search(r"--label org\.wedding-organizer\.auto-update=\d+ ", c) for c in runs)
+
+    def test_sigterm_during_the_build_does_not_stop_the_app(self, deployment, monkeypatch):
+        before = deployment.head()
+        new = deployment.push_commit()
+        monkeypatch.setenv("STUB_BUILD_SLEEP", "2")
+        proc = subprocess.Popen(
+            ["sh", str(deployment.script)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        deadline = time.time() + 30
+        while not _ran(deployment.docker_calls(), "compose build"):
+            assert time.time() < deadline, "build never started"
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=60)
+
+        assert proc.returncode == 1, out + err
+        assert "interrupted" in out
+        assert deployment.head() == before
+        assert not deployment.state_file.exists()
+        assert deployment.failed_file.read_text().strip() == new
+        assert not _ran(deployment.docker_calls(), "compose stop")
 
     def test_next_run_finishes_a_killed_update(self, deployment):
         """kill -9 or power loss leaves the state file; the next run rolls back."""
