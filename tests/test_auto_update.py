@@ -38,6 +38,7 @@ pytestmark = pytest.mark.skipif(
 #   STUB_NEW_MOUNT_SRC    host directory the updated configuration mounts at
 #                         /app/instance (default: the clone's instance/)
 #   STUB_BLOCK_STATE_ON_STOP  make the state file unwritable at the first stop
+#   STUB_LEAVE_JOURNAL    the migration leaves a SQLite "-journal" behind
 #   STUB_DB_FILE          the file a migration modifies, relative to the clone
 #   STUB_BUILD_RC         exit status of every `compose build`
 #   STUB_BUILD_FAIL_AFTER builds that succeed before builds start failing
@@ -98,6 +99,9 @@ case "$2" in
         esac
         sleep "${STUB_MIGRATE_SLEEP:-0}"
         printf ' migrated' >>"${STUB_DB_FILE:-instance/wedding_organizer.db}"
+        if [ -n "${STUB_LEAVE_JOURNAL:-}" ]; then
+            printf 'hot journal' >"${STUB_DB_FILE:-instance/wedding_organizer.db}-journal"
+        fi
         exit "${STUB_MIGRATE_RC:-0}" ;;
     *) exit 1 ;;
 esac
@@ -108,6 +112,7 @@ STUB_VARS = (
     "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
     "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
+    "STUB_LEAVE_JOURNAL",
 )
 
 
@@ -441,6 +446,40 @@ class TestRollback:
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert deployment.state_file.exists()
 
+    def test_rollback_moves_sqlite_journal_aside(self, deployment, monkeypatch):
+        """A hot journal from the failed run must not be replayed into the restore."""
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_MIGRATE_RC", "1")
+        monkeypatch.setenv("STUB_LEAVE_JOURNAL", "1")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert not Path(f"{deployment.db}-journal").exists()
+        failed = deployment.backups("failed_update")[0]
+        assert Path(f"{failed}-journal").read_bytes() == b"hot journal"
+
+    def test_leftover_journal_blocks_backup_and_is_retried(self, deployment):
+        """A database with a hot journal is not complete on its own: do not copy it."""
+        before = deployment.head()
+        journal = Path(f"{deployment.db}-journal")
+        journal.write_bytes(b"from a crash")
+        new = deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "uncommitted changes" in result.stdout
+        calls = deployment.docker_calls()
+        assert not _ran(calls, BASELINE_CALL)
+        assert not _ran(calls, UPGRADE_CALL)
+        assert deployment.backups("pre_update") == []
+        assert deployment.head() == before
+        assert journal.read_bytes() == b"from a crash"
+        assert not deployment.failed_file.exists()
+
+        journal.unlink()  # what SQLite does when the restarted app opens it
+        again = deployment.run()
+        assert again.returncode == 0, again.stdout + again.stderr
+        assert deployment.head() == new
+
     def test_retried_rollback_does_not_restore_again(self, deployment, monkeypatch):
         """Changes saved after the restore must survive the next run's retry."""
         deployment.push_commit()
@@ -707,6 +746,23 @@ class TestLocking:
         assert result.returncode == 0, result.stdout + result.stderr
         assert deployment.head() == new
         assert not lock.exists()
+        assert not (deployment.path / ".auto-update.lock.d.reclaim").exists()
+
+    def test_stale_lock_being_reclaimed_by_another_run_blocks(self, deployment, monkeypatch):
+        """Two runs that see the same dead PID must not both take the lock."""
+        monkeypatch.setenv("AUTO_UPDATE_LOCK", "mkdir")
+        deployment.push_commit()
+        lock = deployment.path / ".auto-update.lock.d"
+        lock.mkdir()
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        (lock / "pid").write_text(str(dead.pid))
+        (deployment.path / ".auto-update.lock.d.reclaim").mkdir()
+        result = deployment.run()
+        assert result.returncode == 1
+        assert "clearing a stale lock" in result.stdout
+        assert (lock / "pid").read_text() == str(dead.pid)
+        assert not _ran(deployment.docker_calls(), "compose build")
 
 
 def test_default_database_url_matches_app():

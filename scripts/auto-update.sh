@@ -137,10 +137,25 @@ acquire_lock() {
         log ERROR "Another update (PID $other_pid) is still running. Not starting a second one."
         return 1
     fi
+    # Only one run may clear a stale lock. Without this, two runs that both
+    # saw the dead PID could each remove the lock the other just took.
+    if ! mkdir "$LOCK_DIR.reclaim" 2>/dev/null; then
+        log ERROR "Another update is clearing a stale lock. If no update is running, remove $REPO_DIR/$LOCK_DIR.reclaim and $REPO_DIR/$LOCK_DIR."
+        return 1
+    fi
+    # Re-check under the reclaim lock: the owner may have changed meanwhile.
+    if [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" != "$other_pid" ]; then
+        rmdir "$LOCK_DIR.reclaim"
+        log ERROR "Another update took the lock. Not starting a second one."
+        return 1
+    fi
     log WARN "Removing a stale lock left by PID $other_pid, which is no longer running."
     rm -f "$LOCK_DIR/pid"
     rmdir "$LOCK_DIR" 2>/dev/null
-    take_lock_dir && return 0
+    take_lock_dir
+    rc=$?
+    rmdir "$LOCK_DIR.reclaim"
+    [ "$rc" -eq 0 ] && return 0
     log ERROR "Could not take the lock $REPO_DIR/$LOCK_DIR."
     return 1
 }
@@ -322,6 +337,19 @@ load_state() {
     return 0
 }
 
+# --- SQLite side files ----------------------------------------------------------
+# SQLite keeps uncommitted state in "<db>-journal" (or "-wal"/"-shm") beside
+# the database. A hot journal left by a killed process is replayed the next
+# time the file is opened, so a database must not be copied, or restored
+# over, while one is present.
+
+db_sidecars() {
+    for suffix in -journal -wal -shm; do
+        [ -e "$1$suffix" ] && printf '%s\n' "$1$suffix"
+    done
+    return 0
+}
+
 # --- rollback -----------------------------------------------------------------
 
 # Put back the code and database from before the update and restart the
@@ -330,7 +358,11 @@ roll_back() {
     trap '' INT TERM
     ROLLING_BACK=1
     log ERROR "$1 Rolling back to ${OLD_REV}."
-    [ -n "$NEW_REV" ] && printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
+    # With "retry" as $2 the refusal was about this server's state, not the
+    # new code, so the commit is not marked failed.
+    if [ "${2:-}" != retry ] && [ -n "$NEW_REV" ]; then
+        printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
+    fi
 
     # The database file must not be replaced under a process that has it open.
     if ! run_logged compose stop "$SERVICE" || app_is_running; then
@@ -342,6 +374,16 @@ roll_back() {
         if (umask 077 && cp "$DB_FILE" "$failed_copy"); then
             log INFO "Kept the database as it was after the failed update: $failed_copy"
         fi
+        # Move the failed database's side files away with its copy, so they
+        # cannot be replayed into the restored database when it is opened.
+        for suffix in -journal -wal -shm; do
+            [ -e "$DB_FILE$suffix" ] || continue
+            if ! mv -f "$DB_FILE$suffix" "$failed_copy$suffix"; then
+                log ERROR "ROLLBACK FAILED: could not move $DB_FILE$suffix aside, so the database was not restored. The app is stopped."
+                finish 2
+            fi
+            log INFO "Moved $DB_FILE$suffix aside to $failed_copy$suffix"
+        done
         # Plain cp writes into the existing file, keeping its owner and mode.
         # sync makes the restored file durable before the record of the
         # restore is cleared, so a power loss cannot leave the record saying
@@ -365,7 +407,11 @@ roll_back() {
     fi
     if run_logged compose build "$SERVICE" && run_logged compose up -d "$SERVICE" && wait_until_healthy; then
         rm -f "$STATE_FILE"
-        log INFO "Rolled back. The previous version ($OLD_REV) is running again. Updates to ${NEW_REV:-this commit} will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
+        if [ "${2:-}" = retry ]; then
+            log INFO "Rolled back. The previous version ($OLD_REV) is running again. The next run will try this update again."
+        else
+            log INFO "Rolled back. The previous version ($OLD_REV) is running again. Updates to ${NEW_REV:-this commit} will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
+        fi
         finish 1
     fi
     log ERROR "ROLLBACK FAILED: the previous version did not start. Check '$REPO_DIR/$LOG_FILE' and the container logs. The next run will try the rollback again."
@@ -541,8 +587,14 @@ if ! run_logged compose stop "$SERVICE" || app_is_running; then
     roll_back "Could not stop the app."
 fi
 
-# The app is stopped, so a plain copy of the SQLite file is consistent. The
-# backup holds personal data, so only its owner may read it.
+# The app is stopped, so a plain copy of the SQLite file is consistent,
+# unless SQLite left side files behind (a crash mid-write). Then the file
+# alone is not the whole database, so do not back it up or migrate it.
+sidecars=$(db_sidecars "$DB_FILE")
+if [ -n "$sidecars" ]; then
+    roll_back "SQLite left uncommitted changes beside the database ($(echo "$sidecars" | tr '\n' ' ')), so it cannot be backed up safely. Start the app once so SQLite finishes them, then run this script again." retry
+fi
+# The backup holds personal data, so only its owner may read it.
 candidate="$BACKUP_DIR/wedding_organizer_pre_update_${TIMESTAMP}.db"
 if ! (umask 077 && mkdir -p "$BACKUP_DIR" && cp "$DB_FILE" "$candidate") || ! cmp -s "$DB_FILE" "$candidate"; then
     rm -f "$candidate"

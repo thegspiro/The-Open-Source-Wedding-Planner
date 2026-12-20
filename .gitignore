@@ -30,6 +30,7 @@ backups/
 logs/
 .auto-update.lock
 .auto-update.lock.d/
+.auto-update.lock.d.reclaim/
 .auto-update.state
 .auto-update.failed
 
