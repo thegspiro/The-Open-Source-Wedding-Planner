@@ -1,6 +1,7 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 import secrets
+from security import url_host
 from werkzeug.security import generate_password_hash, check_password_hash
 
 db = SQLAlchemy()
@@ -844,6 +845,81 @@ class PhotoShot(db.Model):
     notes = db.Column(db.Text)
 
     wedding = db.relationship('Wedding', backref=db.backref('photo_shots', lazy=True, cascade='all, delete-orphan'))
+
+# ============================================
+# INSPIRATION BOARD MODULE
+# ============================================
+
+INSPIRATION_AREAS = [
+    ('photography', 'Photography'),
+    ('flowers', 'Flowers'),
+    ('attire', 'Attire'),
+    ('hair_makeup', 'Hair & Makeup'),
+    ('ceremony', 'Ceremony'),
+    ('reception', 'Reception & Décor'),
+    ('cake', 'Cake & Desserts'),
+    ('invitations', 'Invitations & Stationery'),
+    ('signage', 'Signage'),
+    ('favors', 'Favors'),
+    ('branding', 'Colors & Style'),
+    ('honeymoon', 'Honeymoon'),
+    ('other', 'Other'),
+]
+INSPIRATION_AREA_LABELS = dict(INSPIRATION_AREAS)
+
+# Module page endpoint -> areas whose ideas are shown in its "Saved inspiration" section
+INSPIRATION_AREA_PAGES = {
+    'photos_view': ('photography',),
+    'flowers_view': ('flowers',),
+    'attire_view': ('attire',),
+    'hair_makeup_view': ('hair_makeup',),
+    'ceremony_view': ('ceremony',),
+    'reception_view': ('reception', 'cake'),
+    'invitations_view': ('invitations',),
+    'signage_view': ('signage',),
+    'favors_view': ('favors',),
+    'branding_view': ('branding',),
+    'honeymoon_view': ('honeymoon',),
+}
+
+
+class InspirationIdea(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    wedding_id = db.Column(db.Integer, db.ForeignKey('wedding.id'), nullable=False, index=True)
+
+    title = db.Column(db.String(200), nullable=False)
+    link_url = db.Column(db.String(2000))  # page the idea came from
+    image_url = db.Column(db.String(2000))  # externally hosted https image shown on the card
+    notes = db.Column(db.Text)
+    area = db.Column(db.String(50), nullable=False, default='other')
+    is_favorite = db.Column(db.Boolean, default=False)
+    is_decided = db.Column(db.Boolean, default=False)
+
+    vendor_id = db.Column(db.Integer, db.ForeignKey('vendor.id'), nullable=True, index=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('task.id'), nullable=True, index=True)
+    photo_shot_id = db.Column(db.Integer, db.ForeignKey('photo_shot.id'), nullable=True, index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    wedding = db.relationship('Wedding', backref=db.backref('inspiration_ideas', lazy=True, cascade='all, delete-orphan'))
+    # No delete cascade on these three: deleting the parent keeps the idea and nulls the link.
+    vendor = db.relationship('Vendor', backref=db.backref('inspiration_ideas'))
+    task = db.relationship('Task', backref=db.backref('inspiration_ideas'))
+    photo_shot = db.relationship('PhotoShot', backref=db.backref('reference_ideas'))
+
+    @property
+    def link_host(self):
+        return url_host(self.link_url)
+
+    @property
+    def image_host(self):
+        return url_host(self.image_url)
+
+    @property
+    def area_label(self):
+        return INSPIRATION_AREA_LABELS.get(self.area, 'Other')
+
 
 # ============================================
 # MUSIC & PLAYLIST MODULE
