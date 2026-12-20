@@ -352,18 +352,35 @@ class TestRowsMissingRequiredFields:
         def failing_commit():
             raise IntegrityError("INSERT secret-statement", {"p": "secret-param"}, Exception("x"))
 
+        real_rollback = db.session.rollback
+        rollbacks = []
+
+        def spying_rollback():
+            rollbacks.append(True)
+            real_rollback()
+
         monkeypatch.setattr(db.session, "commit", failing_commit)
-        payload = {"export_version": "1.0", "guests": [{"name": "Should Not Land"}]}
+        monkeypatch.setattr(db.session, "rollback", spying_rollback)
+        # The task is flushed mid-import (to map its id), so it is written to
+        # the open transaction before the commit fails; only an explicit
+        # rollback discards it inside the request.
+        payload = {"export_version": "1.0",
+                   "tasks": [{"id": 7, "title": "Should Not Land",
+                              "due_date": "2027-05-01T00:00:00"}],
+                   "guests": [{"name": "Should Not Land"}]}
         response = client.post(IMPORT.format(wid=empty_target),
                                data={"file": (BytesIO(json.dumps(payload).encode()), "p.json")},
                                content_type="multipart/form-data")
         monkeypatch.setattr(db.session, "commit", real_commit)
+        monkeypatch.setattr(db.session, "rollback", real_rollback)
+        assert rollbacks, "the import must roll back its own transaction on a database error"
         assert response.status_code == 302
         body = client.get(response.headers["Location"]).get_data(as_text=True)
         assert "The import could not be completed" in body
         assert "secret" not in body
         with app.app_context():
             assert Guest.query.filter_by(wedding_id=empty_target).count() == 0
+            assert Task.query.filter_by(wedding_id=empty_target).count() == 0
 
 
 class TestImportCannotBeAimedElsewhere:
