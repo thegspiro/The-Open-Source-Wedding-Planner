@@ -4,6 +4,18 @@ Common issues, edge cases, and their solutions.
 
 ---
 
+## Startup Issues
+
+### Container exits with "Refusing to start" (SECRET_KEY)
+
+**Symptom:** The container stops right after starting, and its log contains `SECRET_KEY is unset or a published default ... Refusing to start`.
+
+**Cause:** `SECRET_KEY` is unset, or is one of the example values published in this repository (`.env.example`, the fallback in `docker-compose.yml`, or the Unraid template's former `change-me-to-a-random-string`). Anyone can read those, so login sessions signed with them could be forged.
+
+**Fix:** Generate a key with `openssl rand -hex 32` (or `python3 -c "import secrets; print(secrets.token_hex(32))"`), set it as `SECRET_KEY` (in `.env` for Docker Compose, or in the container's settings on Unraid), and start the container again. Everyone is signed out once. Keep the same key from then on.
+
+---
+
 ## Database & Migration Issues
 
 ### New columns not appearing after code update

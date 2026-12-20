@@ -18,8 +18,11 @@ All notable changes to the Wedding Organizer are documented in this file.
 ### Security
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
+- **The app refuses to start under gunicorn (the Docker image) when `SECRET_KEY` is unset or one of the keys published in this repository** (`.env.example`, `docker-compose.yml`'s fallback, the Unraid template's old `change-me-to-a-random-string`, the built-in development key). Anyone can read those keys, so sessions signed with them could be forged. `python app.py`, `flask db` commands and tests still only warn
+- **Unraid template**: `SECRET_KEY` no longer has a prefilled value; it is required and masked
 
 ### Upgrade notes
+- **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
 
 ### Fixed

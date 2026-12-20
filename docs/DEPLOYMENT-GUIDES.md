@@ -28,7 +28,7 @@ If the Wedding Organizer template is available in Community Applications:
 1. Go to **Apps** tab in Unraid
 2. Search for "Wedding Organizer"
 3. Click **Install**
-4. Configure the template (see settings below)
+4. Configure the template (see settings below). **Secret Key** is empty and required: paste the output of `openssl rand -hex 32`. The app will not start without it.
 5. Click **Apply**
 
 ### Option B: Manual Docker Container
@@ -54,7 +54,7 @@ If the Wedding Organizer template is available in Community Applications:
 
 | Key | Value |
 |-----|-------|
-| `SECRET_KEY` | (generate with `openssl rand -hex 32`) |
+| `SECRET_KEY` | (required; generate with `openssl rand -hex 32`. The app will not start without it) |
 | `SMTP_HOST` | (optional) `smtp.gmail.com` |
 | `SMTP_PORT` | (optional) `587` |
 | `SMTP_USER` | (optional) your email |

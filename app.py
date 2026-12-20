@@ -56,13 +56,45 @@ app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key-change-i
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///wedding_organizer.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-if app.config['SECRET_KEY'] in ('dev-secret-key-change-in-production', 'your-secret-key-change-in-production', 'change-me-to-a-random-secret-key'):
+# Keys that ship in this repository's examples and templates. Anyone can read
+# them, so a session cookie signed with one can be forged.
+KNOWN_DEFAULT_SECRET_KEYS = frozenset({
+    '',
+    'dev-secret-key-change-in-production',
+    'your-secret-key-change-in-production',
+    'change-me-to-a-random-secret-key',
+    'change-me-to-a-random-string',
+})
+
+
+def check_secret_key(secret_key, environ):
+    """Refuse a known default SECRET_KEY under gunicorn; warn otherwise.
+
+    gunicorn (how the Docker image serves the app) sets SERVER_SOFTWARE
+    before loading it. Tests, `flask db` commands and `python app.py` for
+    local development do not, and keep the warning.
+    """
+    if (secret_key or '').strip() not in KNOWN_DEFAULT_SECRET_KEYS:
+        return
+    how_to_fix = (
+        '    Generate a key:  python3 -c "import secrets; print(secrets.token_hex(32))"\n'
+        '                     (or: openssl rand -hex 32)\n'
+        '    Then set it as SECRET_KEY: in .env for Docker Compose, or in the\n'
+        '    container settings on Unraid. Changing it signs everyone out once.'
+    )
+    if environ.get('SERVER_SOFTWARE', '').startswith('gunicorn'):
+        raise RuntimeError(
+            'SECRET_KEY is unset or a published default, so anyone could forge a '
+            'login session. Refusing to start.\n' + how_to_fix
+        )
     import logging
     logging.warning(
         '*** WARNING: Using default SECRET_KEY. This is insecure for production! ***\n'
-        '    Generate a key:  python3 -c "import secrets; print(secrets.token_hex(32))"\n'
-        '    Then set it:     Copy .env.example to .env and update SECRET_KEY'
+        + how_to_fix
     )
+
+
+check_secret_key(app.config['SECRET_KEY'], os.environ)
 
 # Behind a reverse proxy, request.remote_addr is the proxy's address for every
 # visitor, which collapses each rate-limit bucket into a single global one — ten

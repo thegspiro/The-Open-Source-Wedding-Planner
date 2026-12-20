@@ -37,7 +37,7 @@ Access at: **http://localhost:4345**
 
 ### Generate a Secret Key
 
-You must change the `SECRET_KEY` in `.env` before running in production:
+You must set `SECRET_KEY` in `.env` before running the container. If it is unset, or still one of the example values from this repository, the container refuses to start and logs `Refusing to start`. Running `python app.py` for development only logs a warning.
 
 ```bash
 # Option 1: Python
@@ -63,7 +63,7 @@ cp .env.example .env
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SECRET_KEY` | Flask session encryption key | `change-me-...` (insecure) |
+| `SECRET_KEY` | Flask session signing key. Required: the container will not start with an example value | none |
 
 ### Optional: Email (SMTP)
 

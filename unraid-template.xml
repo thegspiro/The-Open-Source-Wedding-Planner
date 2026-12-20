@@ -24,7 +24,7 @@
   <Config Name="App Data" Target="/app/instance" Default="/mnt/user/appdata/weddingplanner" Mode="rw" Type="Path" Display="always" Required="true" Description="Persistent storage for database and app data"/>
 
   <!-- Environment variables -->
-  <Config Name="Secret Key" Target="SECRET_KEY" Default="change-me-to-a-random-string" Type="Variable" Display="always" Required="true" Description="Flask session secret key - change this to a random string"/>
+  <Config Name="Secret Key" Target="SECRET_KEY" Default="" Type="Variable" Display="always" Required="true" Mask="true" Description="Required. Signs login sessions; the app will not start without it. Paste a long random string, for example the output of: openssl rand -hex 32"/>
 
   <!-- Optional SMTP settings for email features -->
   <Config Name="SMTP Host" Target="SMTP_HOST" Default="" Type="Variable" Display="always" Required="false" Description="SMTP server hostname for email notifications (optional)"/>

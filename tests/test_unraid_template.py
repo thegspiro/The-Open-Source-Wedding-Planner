@@ -76,3 +76,12 @@ def test_port_matches_the_image():
     dockerfile = (ROOT / 'Dockerfile').read_text()
     assert ports == ['4345']
     assert 'EXPOSE 4345' in dockerfile
+
+
+def test_secret_key_has_no_default_to_keep():
+    """A prefilled key is a published key: sessions signed with it can be forged."""
+    configs = {c.get('Target'): c for c in TEMPLATE.iter('Config')}
+    secret = configs['SECRET_KEY']
+    assert secret.get('Default') == ''
+    assert secret.get('Required') == 'true'
+    assert secret.get('Mask') == 'true'
