@@ -4,6 +4,24 @@ All notable changes to the Wedding Organizer are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Inspiration board** (`/wedding/<id>/inspiration`): save ideas with a title, link, optional externally hosted image, notes and area; filter by area, favorites and decided; add, edit and delete
+- **Saved inspiration** section (up to 6 ideas, favorites first) on the matching module pages
+- **Per-pose references** on the photo shot list: attach or detach an idea; printouts and the shot-list PDF show link text, not pictures
+- Shot list CSV export has a trailing `Reference links` column
+- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (older files import ideas with those links cleared)
+
+### Security
+- Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
+- Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
+
+### Upgrade notes
+- Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
+
+---
+
 ## [2.10.0] - 2026-04-06 — Enhanced Data Capture & Template Integration
 
 ### Added

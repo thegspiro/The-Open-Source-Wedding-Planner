@@ -16,6 +16,7 @@ Comprehensive documentation for all features and modules.
 8. [Print & Export](#print--export)
 9. [Activity Logging](#activity-logging)
 10. [Data Model Reference](#data-model-reference)
+11. [Inspiration Board](#inspiration-board)
 
 ---
 
@@ -171,6 +172,7 @@ Central hub showing:
 - **Activity Log**: change tracking across modules
 - **Global Search**: search guests, vendors, tasks, expenses
 - **Hotel Welcome Bags**: for out-of-town guests
+- **Inspiration Board**: saved links and images (see [Inspiration Board](#inspiration-board))
 
 ---
 
@@ -353,13 +355,14 @@ All accessible from the seating chart or dashboard:
 - **Seating Chart**: Table assignments for display
 - **Vendor Contacts**: Quick-reference contact sheet
 - **Emergency Contacts**: Day-of emergency numbers
-- **Photography Shot List**: Required photos checklist
+- **Photography Shot List**: Required photos checklist (reference links appear as text, not pictures)
 
 ### CSV Export
 Available for:
 - **Guests**: All guest fields including RSVP, dietary, groups
 - **Expenses**: All budget items with categories and amounts
 - **Vendors**: Contact info, contract details, amounts
+- **Photography Shot List**: includes a trailing `Reference links` column
 
 ### iCal Export
 Export tasks with due dates as `.ics` file for calendar import.
@@ -412,9 +415,52 @@ View the activity log at `/wedding/<id>/activity`.
 | TimelineItem | title, start_time, duration_minutes, order | Ceremony/reception schedule item |
 | Speech | speaker_name, type, duration_minutes, order | Toast/speech entry |
 | Favor | item_name, quantity, cost_per_item, assembly_complete | Wedding favor |
+| InspirationIdea | title, link_url, image_url, notes, area, is_favorite, is_decided, vendor_id, task_id, photo_shot_id | Saved inspiration idea |
 
 ### Reference Data (in models.py)
 - `TABLE_SIZE_REFERENCE`: 9 table presets with shape, capacity, dimensions
 - `TABLE_ROLES`: 6 table role definitions
 - `SUGGESTED_GROUP_TYPES`: 14 social group suggestions
 - `CEREMONY_TEMPLATES`: 7 ceremony templates with full timelines
+
+---
+
+## Inspiration Board
+
+A per-wedding place to save ideas you find online. Open it at `/wedding/<id>/inspiration`.
+
+### Fields
+- **Title** (required) and **notes**
+- **Link**: the page the idea came from (for example a Pinterest or shop page)
+- **Image address**: an optional externally hosted picture shown on the card
+- **Area**: Photography, Flowers, Attire, Hair & Makeup, Ceremony, Reception & Décor, Cake & Desserts, Invitations & Stationery, Signage, Favors, Colors & Style, Honeymoon, or Other
+- **Favorite** and **Decided** toggles
+- Optional links to a **vendor**, a **task** and a **photo shot** of the same wedding. A vendor, task or shot from another wedding is rejected with a form error. Deleting a vendor, task or shot keeps the idea and clears the link.
+
+An idea needs a link or an image address. Clearing both on an existing idea shows an error and changes nothing.
+
+### Using the board
+- Filter by one or more areas, favorites only, or decided only.
+- Add, edit and delete ideas; favorite and decided can be toggled from the card.
+- Ideas are never shown on the shared view or the public RSVP pages.
+
+### Module pages
+Pages for Photography, Flowers, Attire, Hair & Makeup, Ceremony, Reception, Invitations, Signage, Favors, Branding and Honeymoon have a **Saved inspiration** section. It shows up to 6 ideas for that page's areas, favorites first, and a "See all" link to the board when there are more.
+
+### Photo shot list
+On the photo shot list, attach an idea to a pose as a reference, or detach it again. Detaching leaves the idea on the board.
+
+### Link rules
+- Only `http` and `https` addresses are accepted, with a host name, up to 2000 characters.
+- No username/password in the address, and no spaces or control characters.
+- Surrounding whitespace is stripped and the scheme is accepted in any case.
+- The image address must be `https`.
+- **Tip:** to get an image address, right-click the picture on the other site and choose "Copy image address", then paste it into the image field.
+
+### Images and privacy
+Images are loaded by your own browser directly from the other site. The server never downloads them. Only the pages that show ideas allow external images in their Content Security Policy; the rest of the app keeps `img-src 'self' data:`. If an image cannot load, the card shows the link's host name instead. Links open in a new tab with `noopener noreferrer nofollow`.
+
+### Printouts and export
+- The printable photography shot list and its PDF show reference links as text, never pictures.
+- The shot list CSV keeps its existing columns and adds a trailing `Reference links` column.
+- The wedding JSON export includes `inspiration_ideas`. Tasks, photo shots, vendors and ideas now carry an `id` so idea links to them survive an import. Older export files without these ids still import; their ideas are imported with those links cleared.
