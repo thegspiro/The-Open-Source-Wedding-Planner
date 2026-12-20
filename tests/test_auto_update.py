@@ -353,6 +353,19 @@ class TestFindsTheRealDatabase:
         assert not _ran(calls, "compose run --rm")
         assert _ran(calls, "rm -f wedding-organizer-auto-update-probe-")
 
+    def test_settings_refusal_is_retried_once_fixed(self, deployment, monkeypatch):
+        """A refusal about this server's settings must not block the commit."""
+        (deployment.path / "instance" / "other.db").write_bytes(b"other")
+        monkeypatch.setenv("STUB_NEW_DATABASE_URL", "sqlite:///other.db")
+        new = deployment.push_commit()
+        assert deployment.run().returncode == 1
+        assert not deployment.failed_file.exists()
+
+        monkeypatch.delenv("STUB_NEW_DATABASE_URL")
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
     def test_new_volume_is_refused(self, deployment, monkeypatch, tmp_path):
         other = tmp_path / "other-volume"
         other.mkdir()

@@ -292,7 +292,7 @@ write_state() {
         printf 'NEW_REV=%s\n' "$NEW_REV"
         printf 'DB_FILE=%s\n' "$DB_FILE"
         printf 'BACKUP_FILE=%s\n' "$BACKUP_FILE"
-    } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+    } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE" && sync
 }
 
 state_value() {
@@ -343,7 +343,10 @@ roll_back() {
             log INFO "Kept the database as it was after the failed update: $failed_copy"
         fi
         # Plain cp writes into the existing file, keeping its owner and mode.
-        if ! cp "$BACKUP_FILE" "$DB_FILE" || ! cmp -s "$BACKUP_FILE" "$DB_FILE"; then
+        # sync makes the restored file durable before the record of the
+        # restore is cleared, so a power loss cannot leave the record saying
+        # "restored" over a half-written database.
+        if ! cp "$BACKUP_FILE" "$DB_FILE" || ! sync || ! cmp -s "$BACKUP_FILE" "$DB_FILE"; then
             log ERROR "ROLLBACK FAILED: could not restore the database from $BACKUP_FILE. The app is stopped. Run this script again, or restore it by hand."
             finish 2
         fi
@@ -371,13 +374,19 @@ roll_back() {
 
 # Undo an update that never stopped the app: the old container is still
 # serving, so only the code and the image need putting back.
+# With "retry" as $2 the commit is not marked failed: the refusal was about
+# this server's settings, so the next run tries again once they are fixed.
 abandon_before_stop() {
     log ERROR "$1"
     run_logged git reset --hard --quiet "$OLD_REV"
     run_logged compose build "$SERVICE"
     rm -f "$STATE_FILE"
-    [ -n "$NEW_REV" ] && printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
-    log INFO "The current version is still running. Updates to $NEW_REV will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
+    if [ "${2:-}" = retry ]; then
+        log INFO "The current version is still running. The next run will try this update again."
+    else
+        [ -n "$NEW_REV" ] && printf '%s\n' "$NEW_REV" >"$FAILED_FILE"
+        log INFO "The current version is still running. Updates to $NEW_REV will not be retried; delete $REPO_DIR/$FAILED_FILE to retry."
+    fi
     finish 1
 }
 
@@ -524,7 +533,7 @@ if ! new_config_db_file; then
     abandon_before_stop "Could not confirm which database the new version will use."
 fi
 if [ "$RESOLVED_DB" != "$DB_FILE" ]; then
-    abandon_before_stop "The new version would use $RESOLVED_DB, but the running app uses $DB_FILE (DATABASE_URL in .env or the volume changed). Restart the app with its current settings first, then update."
+    abandon_before_stop "The new version would use $RESOLVED_DB, but the running app uses $DB_FILE (DATABASE_URL in .env or the volume changed). Restart the app with its current settings first, then update." retry
 fi
 
 log INFO "Stopping the app."
@@ -545,9 +554,8 @@ if ! write_state; then
     BACKUP_FILE=''
     roll_back "Could not record the backup in $REPO_DIR/$STATE_FILE, so the database was not migrated."
 fi
-# Migrations must not change the database before the backup and the record
-# of it are on disk.
-sync
+# write_state has synced, so the backup and the record of it are on disk
+# before migrations change the database.
 log INFO "Backed up the database to $BACKUP_FILE"
 
 # Migrate before the new version starts. SKIP_DB_CREATE_ALL stops the app's
