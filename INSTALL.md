@@ -272,6 +272,7 @@ Every run is logged to `logs/auto-update.log`. The script **skips** the update a
 - tracked files in the clone have local changes (so they are not overwritten),
 - the clone is not on `main`, or has commits that are not on GitHub's `main`,
 - the app is not running, or its database cannot be located as described above,
+- the new version would open a different database than the running app (for example `DATABASE_URL` in `.env` was changed but the app not yet restarted; restart it first),
 - a previous run is still in progress,
 - or updating to the same commit already failed once (see below).
 
@@ -279,7 +280,7 @@ Exit status `0` means up to date, updated, or skipped because the app was stoppe
 
 **Failed updates are not retried.** After a rollback the script writes the failed commit to `.auto-update.failed` in the clone, and later runs skip that commit until newer commits arrive on `main`. To retry the same commit sooner, delete `.auto-update.failed`.
 
-**Interrupted runs are recovered.** While an update is in progress the script records the previous commit and the backup in `.auto-update.state`. If the run is stopped (for example the server reboots), the next run finds that file and rolls back to the previous version and backup before doing anything else. If the file is damaged, the script stops with status `2` and leaves everything as it is; check the app and database by hand, then delete the file.
+**Interrupted runs are recovered.** While an update is in progress the script records the previous commit and the backup in `.auto-update.state`. If the run is stopped (for example the server reboots), the next run finds that file and rolls back to the previous version and backup before doing anything else. If the file is damaged, or the checkout has changed since (another branch, local edits or another commit), the script stops with status `2` and leaves everything as it is; check the app and database by hand, then delete the file. A rollback restores the database only once, so if a run has to retry restarting the previous version, changes saved in between are kept.
 
 If the log says no running container was found while the app is running, it was started under a different Compose project name than the clone's directory name. Set `COMPOSE_PROJECT_NAME` to that name for the script (run `docker ps --format '{{.Label "com.docker.compose.project"}}' --filter name=wedding-organizer` to see it).
 

@@ -206,27 +206,25 @@ wait_until_healthy() {
     return 1
 }
 
-# Find the SQLite file the running app actually uses, on this host: read its
-# DATABASE_URL, resolve it as Flask-SQLAlchemy does, then map the container
-# path through the container's mounts. Reading the environment, rather than
-# importing the app, avoids starting the app's reminder thread.
-resolve_db_file() {
-    if ! url=$(compose exec -T "$SERVICE" sh -c 'printf "%s" "${DATABASE_URL:-}"' 2>>"$LOG_FILE"); then
-        log ERROR "Could not read the app's database setting from the running container."
-        return 1
-    fi
-    url=${url:-$DEFAULT_DATABASE_URL}
+# shellcheck disable=SC2016  # expanded by the container's shell, not this one
+PRINT_DATABASE_URL='printf "%s" "${DATABASE_URL:-}"'
+
+# Map a DATABASE_URL, as seen by container $2, to the SQLite file on this
+# host: resolve it as Flask-SQLAlchemy does, then map the container path
+# through that container's mounts. Sets RESOLVED_DB.
+host_db_file() {
+    url=${1:-$DEFAULT_DATABASE_URL}
     case "$url" in
         sqlite:////?*) container_path="/${url#sqlite:////}" ;;
         sqlite:///?*) container_path="$CONTAINER_INSTANCE_DIR/${url#sqlite:///}" ;;
         *)
-            log ERROR "The app's database is not a SQLite file (DATABASE_URL '$url'), which this script cannot back up. Not updating."
+            # Only the scheme: a server URL can carry a password.
+            log ERROR "The app's database is not a SQLite file (DATABASE_URL scheme '${url%%:*}'), which this script cannot back up. Not updating."
             return 1 ;;
     esac
     container_path=${container_path%%\?*}
 
-    cid=$(container_id)
-    if ! mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' "$cid" 2>>"$LOG_FILE"); then
+    if ! mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' "$2" 2>>"$LOG_FILE"); then
         log ERROR "Could not read the container's mounts."
         return 1
     fi
@@ -249,12 +247,41 @@ MOUNTS
         log ERROR "The database $container_path is not on a mounted volume, so it cannot be backed up from the host. Not updating."
         return 1
     fi
-    DB_FILE="$best_src${container_path#"$best_dest"}"
-    if [ ! -f "$DB_FILE" ]; then
-        log ERROR "The app's database should be at $DB_FILE on this host, but no file is there. Not updating."
+    RESOLVED_DB="$best_src${container_path#"$best_dest"}"
+    if [ ! -f "$RESOLVED_DB" ]; then
+        log ERROR "The app's database should be at $RESOLVED_DB on this host, but no file is there. Not updating."
         return 1
     fi
     return 0
+}
+
+# The SQLite file the running app uses. Reading its environment, rather than
+# importing the app, avoids starting the app's reminder thread.
+resolve_db_file() {
+    if ! url=$(compose exec -T "$SERVICE" sh -c "$PRINT_DATABASE_URL" 2>>"$LOG_FILE"); then
+        log ERROR "Could not read the app's database setting from the running container."
+        return 1
+    fi
+    host_db_file "$url" "$(container_id)" || return 1
+    DB_FILE=$RESOLVED_DB
+}
+
+# The SQLite file the migration commands and the new version will open. They
+# are created from the updated checkout, with the current .env, so a changed
+# setting or volume would point them at a file other than the one backed up.
+# A stopped one-off container of the new configuration answers that without
+# starting the app.
+new_config_db_file() {
+    probe="${SERVICE}-auto-update-probe-$$"
+    if ! url=$(compose run --no-deps -T --name "$probe" --entrypoint sh "$SERVICE" -c "$PRINT_DATABASE_URL" 2>>"$LOG_FILE"); then
+        docker rm -f "$probe" >/dev/null 2>&1
+        log ERROR "Could not read the database setting of the new version."
+        return 1
+    fi
+    host_db_file "$url" "$probe"
+    rc=$?
+    docker rm -f "$probe" >/dev/null 2>&1
+    return "$rc"
 }
 
 # --- state for recovering an interrupted run -----------------------------------
@@ -321,6 +348,13 @@ roll_back() {
             finish 2
         fi
         log INFO "Restored the database from $BACKUP_FILE"
+        # Record that the restore is done, so a later run that retries the
+        # restart does not restore again over changes saved in between.
+        BACKUP_FILE=''
+        if ! write_state; then
+            log ERROR "ROLLBACK FAILED: the database was restored, but $REPO_DIR/$STATE_FILE could not be updated to say so. The app is stopped. Delete that file, then start the app with the previous code ($OLD_REV)."
+            finish 2
+        fi
     fi
     if ! run_logged git reset --hard --quiet "$OLD_REV"; then
         log ERROR "ROLLBACK FAILED: could not return the code to $OLD_REV. The app is stopped."
@@ -409,6 +443,17 @@ if [ -f "$STATE_FILE" ]; then
         log ERROR "Found $REPO_DIR/$STATE_FILE from an unfinished update, but it is not valid. Check the app and database by hand, then delete the file."
         finish 2
     fi
+    # The rollback resets the checkout. Do that only to the checkout the
+    # interrupted update left: on the branch, without local edits, at either
+    # of its commits.
+    recovery_branch=$(git symbolic-ref --short -q HEAD || true)
+    recovery_head=$(git rev-parse HEAD 2>/dev/null || true)
+    if [ "$recovery_branch" != "$BRANCH" ] \
+        || [ -n "$(git status --porcelain --untracked-files=no)" ] \
+        || { [ "$recovery_head" != "$OLD_REV" ] && [ "$recovery_head" != "$NEW_REV" ]; }; then
+        log ERROR "Found $REPO_DIR/$STATE_FILE from an unfinished update, but the checkout has changed since (branch, local edits or commit), so it was not rolled back automatically. Put the checkout back on '$BRANCH' at $OLD_REV without local edits and run this script again, or finish by hand and delete the file."
+        finish 2
+    fi
     UPDATING=1
     roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish."
 fi
@@ -458,8 +503,12 @@ resolve_db_file || finish 1
 log INFO "Updating $OLD_REV -> $NEW_REV (database: $DB_FILE):"
 git log --oneline "$OLD_REV..$NEW_REV" >>"$LOG_FILE" 2>&1
 
+if ! write_state; then
+    rm -f "$STATE_FILE.tmp"
+    log ERROR "Could not write $REPO_DIR/$STATE_FILE, which a rollback after an interruption needs. Not updating."
+    finish 1
+fi
 UPDATING=1
-write_state
 if ! run_logged git merge --ff-only --quiet "$NEW_REV"; then
     abandon_before_stop "Could not fast-forward to $NEW_REV."
 fi
@@ -469,6 +518,13 @@ fi
 log INFO "Building the new image."
 if ! run_logged compose build "$SERVICE"; then
     abandon_before_stop "Building the new version failed."
+fi
+
+if ! new_config_db_file; then
+    abandon_before_stop "Could not confirm which database the new version will use."
+fi
+if [ "$RESOLVED_DB" != "$DB_FILE" ]; then
+    abandon_before_stop "The new version would use $RESOLVED_DB, but the running app uses $DB_FILE (DATABASE_URL in .env or the volume changed). Restart the app with its current settings first, then update."
 fi
 
 log INFO "Stopping the app."
@@ -484,7 +540,14 @@ if ! (umask 077 && mkdir -p "$BACKUP_DIR" && cp "$DB_FILE" "$candidate") || ! cm
     roll_back "Backing up the database failed."
 fi
 BACKUP_FILE=$candidate
-write_state
+if ! write_state; then
+    # Nothing has changed the database yet, so there is nothing to restore.
+    BACKUP_FILE=''
+    roll_back "Could not record the backup in $REPO_DIR/$STATE_FILE, so the database was not migrated."
+fi
+# Migrations must not change the database before the backup and the record
+# of it are on disk.
+sync
 log INFO "Backed up the database to $BACKUP_FILE"
 
 # Migrate before the new version starts. SKIP_DB_CREATE_ALL stops the app's

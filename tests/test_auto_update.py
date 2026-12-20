@@ -33,6 +33,11 @@ pytestmark = pytest.mark.skipif(
 
 # Stand-in for `docker`, run with the clone as its working directory. Driven by:
 #   STUB_DATABASE_URL     what the container's DATABASE_URL is (default unset)
+#   STUB_NEW_DATABASE_URL what the updated configuration's DATABASE_URL is
+#                         (default: the same as STUB_DATABASE_URL)
+#   STUB_NEW_MOUNT_SRC    host directory the updated configuration mounts at
+#                         /app/instance (default: the clone's instance/)
+#   STUB_BLOCK_STATE_ON_STOP  make the state file unwritable at the first stop
 #   STUB_DB_FILE          the file a migration modifies, relative to the clone
 #   STUB_BUILD_RC         exit status of every `compose build`
 #   STUB_BUILD_FAIL_AFTER builds that succeed before builds start failing
@@ -47,9 +52,14 @@ pytestmark = pytest.mark.skipif(
 FAKE_DOCKER = r"""#!/bin/sh
 printf '%s\n' "$*" >>"$STUB_STATE/calls"
 count() { n=$(cat "$STUB_STATE/$1" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$STUB_STATE/$1"; echo "$n"; }
+[ "$1" = rm ] && exit 0
 if [ "$1" = inspect ]; then
     case "$3" in
-        *Mounts*) printf '/app/instance\t%s/instance\n' "$PWD" ;;
+        *Mounts*)
+            case "$4" in
+                *probe*) printf '/app/instance\t%s\n' "${STUB_NEW_MOUNT_SRC:-$PWD/instance}" ;;
+                *) printf '/app/instance\t%s/instance\n' "$PWD" ;;
+            esac ;;
         *State.Running*)
             if [ -n "${STUB_NOT_RUNNING:-}" ]; then echo false
             elif [ -n "${STUB_STUCK_RUNNING:-}" ]; then echo true
@@ -75,11 +85,15 @@ case "$2" in
         exit "${STUB_BUILD_RC:-0}" ;;
     stop)
         n=$(count stops)
+        if [ -n "${STUB_BLOCK_STATE_ON_STOP:-}" ] && [ "$n" -eq 1 ]; then mkdir .auto-update.state.tmp; fi
         if [ -n "${STUB_STOP_FAIL_FROM:-}" ] && [ "$n" -ge "$STUB_STOP_FAIL_FROM" ]; then exit 1; fi
         touch "$STUB_STATE/stopped" ;;
     up) rm -f "$STUB_STATE/stopped" ;;
     run)
         case "$*" in
+            *--entrypoint*)
+                printf '%s' "${STUB_NEW_DATABASE_URL-${STUB_DATABASE_URL:-}}"
+                exit 0 ;;
             *baseline_migrations.py*) exit "${STUB_BASELINE_RC:-0}" ;;
         esac
         sleep "${STUB_MIGRATE_SLEEP:-0}"
@@ -93,6 +107,7 @@ STUB_VARS = (
     "STUB_DATABASE_URL", "STUB_DB_FILE", "STUB_BUILD_RC", "STUB_BUILD_FAIL_AFTER",
     "STUB_BASELINE_RC", "STUB_MIGRATE_RC", "STUB_MIGRATE_SLEEP", "STUB_STOP_FAIL_FROM",
     "STUB_STUCK_RUNNING", "STUB_NOT_RUNNING", "STUB_HEALTH", "AUTO_UPDATE_LOCK",
+    "STUB_NEW_DATABASE_URL", "STUB_NEW_MOUNT_SRC", "STUB_BLOCK_STATE_ON_STOP",
 )
 
 
@@ -197,14 +212,19 @@ def _ran(calls, fragment):
     return any(fragment in call for call in calls)
 
 
+PROBE = "probe the new configuration's database"
+
+
 def _lifecycle(calls):
     """The build/stop/run/up calls, without the polling around them."""
-    return [c for c in calls if c.split()[:2] in (
+    steps = [c for c in calls if c.split()[:2] in (
         ["compose", "build"], ["compose", "stop"], ["compose", "run"], ["compose", "up"])]
+    return [PROBE if "--entrypoint" in c else c for c in steps]
 
 
 UPDATE_STEPS = [
     "compose build wedding-organizer",
+    PROBE,
     "compose stop wedding-organizer",
     BASELINE_CALL,
     UPGRADE_CALL,
@@ -302,7 +322,7 @@ class TestFindsTheRealDatabase:
         assert live.read_bytes() == b"live migrated"
 
     @pytest.mark.parametrize("url, message", [
-        ("postgresql://db/wedding", "not a SQLite file"),
+        ("postgresql://planner:s3cret-pw@db/wedding", "not a SQLite file"),
         ("sqlite:////var/lib/wedding.db", "not on a mounted volume"),
         ("sqlite:///missing.db", "no file is there"),
     ])
@@ -313,8 +333,37 @@ class TestFindsTheRealDatabase:
         result = deployment.run()
         assert result.returncode == 1
         assert message in result.stdout
+        assert "s3cret-pw" not in result.stdout + result.stderr
+        assert "s3cret-pw" not in deployment.log.read_text()
         assert deployment.head() == before
         assert not _ran(deployment.docker_calls(), "compose stop")
+
+    def test_new_settings_pointing_at_another_database_are_refused(self, deployment, monkeypatch):
+        """Migrating a file other than the one backed up would leave it unrecoverable."""
+        before = deployment.head()
+        (deployment.path / "instance" / "other.db").write_bytes(b"other")
+        monkeypatch.setenv("STUB_NEW_DATABASE_URL", "sqlite:///other.db")
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "would use" in result.stdout
+        assert deployment.head() == before
+        calls = deployment.docker_calls()
+        assert not _ran(calls, "compose stop")
+        assert not _ran(calls, "compose run --rm")
+        assert _ran(calls, "rm -f wedding-organizer-auto-update-probe-")
+
+    def test_new_volume_is_refused(self, deployment, monkeypatch, tmp_path):
+        other = tmp_path / "other-volume"
+        other.mkdir()
+        (other / "wedding_organizer.db").write_bytes(b"other")
+        monkeypatch.setenv("STUB_NEW_MOUNT_SRC", str(other))
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1
+        assert "would use" in result.stdout
+        assert not _ran(deployment.docker_calls(), "compose stop")
+        assert deployment.db.read_bytes() == ORIGINAL_DB
 
 
 class TestRollback:
@@ -379,6 +428,46 @@ class TestRollback:
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert deployment.state_file.exists()
 
+    def test_retried_rollback_does_not_restore_again(self, deployment, monkeypatch):
+        """Changes saved after the restore must survive the next run's retry."""
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_HEALTH", "unhealthy")
+        assert deployment.run().returncode == 2
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert "BACKUP_FILE=\n" in deployment.state_file.read_text()
+
+        deployment.db.write_bytes(ORIGINAL_DB + b" RSVPs saved later")
+        monkeypatch.delenv("STUB_HEALTH")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.db.read_bytes() == ORIGINAL_DB + b" RSVPs saved later"
+        assert len(deployment.backups("failed_update")) == 1
+        assert not deployment.state_file.exists()
+
+    def test_unwritable_state_file_stops_before_any_change(self, deployment):
+        before = deployment.head()
+        (deployment.path / ".auto-update.state.tmp").mkdir()
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1
+        assert "Could not write" in result.stdout
+        assert deployment.head() == before
+        assert not _ran(deployment.docker_calls(), "compose build")
+
+    def test_backup_not_recorded_means_no_migration(self, deployment, monkeypatch):
+        before = deployment.head()
+        monkeypatch.setenv("STUB_BLOCK_STATE_ON_STOP", "1")
+        deployment.push_commit()
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "Could not record the backup" in result.stdout
+        calls = deployment.docker_calls()
+        assert not _ran(calls, BASELINE_CALL)
+        assert not _ran(calls, UPGRADE_CALL)
+        assert deployment.head() == before
+        assert deployment.db.read_bytes() == ORIGINAL_DB
+        assert _lifecycle(calls)[-1] == "compose up -d wedding-organizer"
+
     def test_database_not_restored_while_app_may_be_running(self, deployment, monkeypatch):
         """If the rollback cannot stop the new version, it must not touch its database."""
         new = deployment.push_commit(files={"app.txt": "version 2\n", "BROKEN": "x\n"})
@@ -395,7 +484,7 @@ class TestRollback:
         monkeypatch.setenv("STUB_STUCK_RUNNING", "1")
         result = deployment.run()
         assert result.returncode == 2
-        assert not _ran(deployment.docker_calls(), "compose run")
+        assert not _ran(deployment.docker_calls(), "compose run --rm")
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert deployment.backups("pre_update") == []
 
@@ -463,6 +552,42 @@ class TestInterruption:
         assert deployment.head() == old
         assert deployment.db.read_bytes() == ORIGINAL_DB
         assert not deployment.state_file.exists()
+
+    def _killed_update(self, deployment):
+        old = deployment.head()
+        backup_dir = deployment.path / "backups"
+        backup_dir.mkdir()
+        backup = backup_dir / "wedding_organizer_pre_update_20260101_030000.db"
+        backup.write_bytes(ORIGINAL_DB)
+        new = deployment.push_commit()
+        _git(deployment.path, "pull", "--quiet", "--ff-only")
+        deployment.db.write_bytes(ORIGINAL_DB + b" migrated")
+        deployment.state_file.write_text(
+            f"OLD_REV={old}\nNEW_REV={new}\n"
+            f"DB_FILE={deployment.db}\nBACKUP_FILE=backups/{backup.name}\n")
+        return old, new
+
+    def test_recovery_keeps_local_edits(self, deployment):
+        _, new = self._killed_update(deployment)
+        (deployment.path / "app.txt").write_text("edited while troubleshooting\n")
+        result = deployment.run()
+        assert result.returncode == 2
+        assert "checkout has changed" in result.stdout
+        assert (deployment.path / "app.txt").read_text() == "edited while troubleshooting\n"
+        assert deployment.head() == new
+        assert deployment.db.read_bytes() == ORIGINAL_DB + b" migrated"
+        assert deployment.state_file.exists()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+    def test_recovery_refuses_another_branch(self, deployment):
+        _, new = self._killed_update(deployment)
+        _git(deployment.path, "checkout", "--quiet", "-b", "experiment")
+        result = deployment.run()
+        assert result.returncode == 2
+        assert "checkout has changed" in result.stdout
+        assert deployment.head() == new
+        assert _git(deployment.path, "symbolic-ref", "--short", "HEAD") == "experiment"
+        assert deployment.state_file.exists()
 
     def test_invalid_state_file_stops_everything(self, deployment):
         deployment.state_file.write_text("OLD_REV=$(rm -rf /)\n")
