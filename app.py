@@ -464,6 +464,11 @@ def get_wedding_or_403(wedding_id):
     return Wedding.query.get_or_404(wedding_id)
 
 
+def allow_external_images():
+    """Let this response's CSP load https images (used by inspiration views)."""
+    g.allow_external_images = True
+
+
 def get_entity_or_404(model, entity_id, wedding_id):
     """Get a child entity by ID, verifying it belongs to the given wedding.
 

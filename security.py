@@ -16,7 +16,7 @@ import time
 from functools import wraps
 from urllib.parse import urlsplit
 
-from flask import abort, request, session
+from flask import abort, g, request, session
 
 
 # ============================================
@@ -198,12 +198,13 @@ def init_security_headers(app):
         response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
 
         # Content Security Policy - restrict resource loading
+        img_src = "img-src 'self' data: https:; " if g.get('allow_external_images') else "img-src 'self' data:; "
         csp = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "
-            "img-src 'self' data:; "
+            + img_src +
             "frame-ancestors 'none';"
         )
         response.headers['Content-Security-Policy'] = csp
