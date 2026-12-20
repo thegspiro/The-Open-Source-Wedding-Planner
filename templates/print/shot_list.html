@@ -142,6 +142,14 @@
             font-size: 11px;
         }
 
+        .shot-reference {
+            font-size: 10px;
+            color: #777;
+            margin-top: 3px;
+            overflow-wrap: anywhere;
+            word-break: break-all;
+        }
+
         .checkbox-cell {
             text-align: center;
             width: 60px;
@@ -272,7 +280,12 @@
             <tbody>
                 {% for shot in category_shots %}
                 <tr>
-                    <td>{{ shot.description }}</td>
+                    <td>
+                        {{ shot.description }}
+                        {% for idea in shot_refs.get(shot.id, []) %}
+                        <div class="shot-reference">Reference: {{ idea.title }} &mdash; {{ idea.link_url or idea.image_url }}</div>
+                        {% endfor %}
+                    </td>
                     <td>{{ shot.people or '' }}</td>
                     <td>
                         {% if shot.priority == 'must_have' %}

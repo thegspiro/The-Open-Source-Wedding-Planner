@@ -1,0 +1,60 @@
+{# One saved idea. Expects: idea, wedding, return_to (a module endpoint, or '' for the board). #}
+{% set idea_host = idea.link_host or idea.image_host %}
+<div class="dashboard-card idea-card{% if idea.is_decided %} idea-decided{% endif %}">
+    {% if idea.image_url %}
+    <div class="idea-media">
+        <img src="{{ idea.image_url }}" alt="{{ idea.title }}" referrerpolicy="no-referrer" loading="lazy"
+             onerror="this.style.display='none'; this.nextElementSibling.hidden=false;">
+        <div class="idea-fallback" hidden>{{ idea_host }}</div>
+    </div>
+    {% else %}
+    <div class="idea-media">
+        <div class="idea-fallback">{{ idea_host }}</div>
+    </div>
+    {% endif %}
+
+    <div class="idea-body">
+        <h3>{{ idea.title }}</h3>
+        <p class="idea-meta">
+            <span class="idea-area">{{ idea.area_label }}</span>
+            {% if idea.is_favorite %}<span class="idea-marker" title="Favorite">&#9733; Favorite</span>{% endif %}
+            {% if idea.is_decided %}<span class="idea-marker" title="Decided">&#10003; Decided</span>{% endif %}
+        </p>
+        {% if idea.notes %}
+        <p class="idea-notes">{{ idea.notes[:160] }}{% if idea.notes|length > 160 %}&hellip;{% endif %}</p>
+        {% endif %}
+        {% if idea.owned_vendor or idea.owned_task or idea.owned_photo_shot %}
+        <ul class="idea-links">
+            {% if idea.owned_vendor %}<li><strong>Vendor:</strong> {{ idea.owned_vendor.business_name }}</li>{% endif %}
+            {% if idea.owned_task %}<li><strong>Task:</strong> {{ idea.owned_task.title }}</li>{% endif %}
+            {% if idea.owned_photo_shot %}<li><strong>Shot:</strong> {{ idea.owned_photo_shot.description }}</li>{% endif %}
+        </ul>
+        {% endif %}
+        {% if idea.link_url %}
+        <p class="idea-source">
+            <a href="{{ idea.link_url }}" target="_blank" rel="noopener noreferrer nofollow">Open link</a>
+            <span class="text-muted">({{ idea.link_host }})</span>
+        </p>
+        {% endif %}
+    </div>
+
+    <div class="form-actions idea-actions">
+        <form method="POST" action="{{ url_for('inspiration_toggle_favorite', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
+            <input type="hidden" id="fav-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            <button type="submit" class="btn-small {% if idea.is_favorite %}btn-primary{% else %}btn-secondary{% endif %}" aria-pressed="{{ 'true' if idea.is_favorite else 'false' }}">
+                {% if idea.is_favorite %}&#9733; Favorite{% else %}&#9734; Favorite{% endif %}
+            </button>
+        </form>
+        <form method="POST" action="{{ url_for('inspiration_toggle_decided', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
+            <input type="hidden" id="decided-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            <button type="submit" class="btn-small {% if idea.is_decided %}btn-primary{% else %}btn-secondary{% endif %}" aria-pressed="{{ 'true' if idea.is_decided else 'false' }}">
+                {% if idea.is_decided %}Decided{% else %}Not decided{% endif %}
+            </button>
+        </form>
+        <a href="{{ url_for('inspiration_edit', wedding_id=wedding.id, idea_id=idea.id, return_to=return_to or None) }}" class="btn-secondary btn-small">Edit</a>
+        <form method="POST" action="{{ url_for('inspiration_delete', wedding_id=wedding.id, idea_id=idea.id) }}" class="form-inline">
+            <input type="hidden" id="delete-return-{{ idea.id }}" name="return_to" value="{{ return_to }}">
+            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this idea?')">Delete</button>
+        </form>
+    </div>
+</div>

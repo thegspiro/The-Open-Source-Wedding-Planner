@@ -21,12 +21,13 @@
             <div class="form-row">
                 <div class="form-group">
                     <label for="password">Password</label>
-                    <input type="password" name="password" required minlength="6" placeholder="At least 6 characters" id="password">
+                    <input type="password" name="password" required minlength="10" placeholder="At least 10 characters" id="password" aria-describedby="password-hint">
+                    <small id="password-hint">At least 10 characters, with an uppercase letter, a lowercase letter, and a number.</small>
                 </div>
 
                 <div class="form-group">
                     <label for="confirm-password">Confirm Password</label>
-                    <input type="password" name="confirm_password" required minlength="6" placeholder="Confirm your password" id="confirm-password">
+                    <input type="password" name="confirm_password" required minlength="10" placeholder="Confirm your password" id="confirm-password">
                 </div>
             </div>
 
