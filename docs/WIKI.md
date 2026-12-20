@@ -440,15 +440,15 @@ A per-wedding place to save ideas you find online. Open it at `/wedding/<id>/ins
 An idea needs a link or an image address. Clearing both on an existing idea shows an error and changes nothing.
 
 ### Using the board
-- Filter by one or more areas, favorites only, or decided only.
+- Filter by one or more areas (tick each area you want), favorites only, or decided only. Toggling or deleting an idea keeps the filters you had on.
 - Add, edit and delete ideas; favorite and decided can be toggled from the card.
 - Ideas are never shown on the shared view or the public RSVP pages.
 
 ### Module pages
-Pages for Photography, Flowers, Attire, Hair & Makeup, Ceremony, Reception, Invitations, Signage, Favors, Branding and Honeymoon have a **Saved inspiration** section. It shows up to 6 ideas for that page's areas, favorites first, and a "See all" link to the board when there are more.
+Pages for Photography, Flowers, Attire, Hair & Makeup, Ceremony, Reception, Invitations, Signage, Favors, Branding and Honeymoon have a **Saved inspiration** section (the Colors & Style area appears on the Branding page). It shows up to 6 ideas for that page's areas, favorites first, and a "See all" link to the board when there are more.
 
 ### Photo shot list
-On the photo shot list, attach an idea to a pose as a reference, or detach it again. Detaching leaves the idea on the board.
+On the photo shot list, attach a photography idea to a pose as a reference, or detach it again. An idea sits on one shot at a time: attaching one that is already on another shot (for example from a second browser tab) is refused. Changing an idea's area away from Photography takes it off its shot. Detaching leaves the idea on the board.
 
 ### Link rules
 - Only `http` and `https` addresses are accepted, with a host name, up to 2000 characters.
@@ -463,4 +463,4 @@ Images are loaded by your own browser directly from the other site. The server n
 ### Printouts and export
 - The printable photography shot list and its PDF show reference links as text, never pictures.
 - The shot list CSV keeps its existing columns and adds a trailing `Reference links` column.
-- The wedding JSON export includes `inspiration_ideas`. Tasks, photo shots, vendors and ideas now carry an `id` so idea links to them survive an import. Older export files without these ids still import; their ideas are imported with those links cleared.
+- The wedding JSON export includes `inspiration_ideas`. Tasks, photo shots, vendors and ideas now carry an `id` so idea links to them survive an import. Older export files without these ids still import; ideas whose task, shot or vendor id isn't in the file are imported with that link cleared. Ideas keep their saved dates, so module previews stay in the same order.

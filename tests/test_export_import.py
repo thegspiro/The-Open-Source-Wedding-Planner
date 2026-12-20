@@ -488,12 +488,12 @@ class TestInspirationExportImport:
         }
         response = upload(client, empty_target, payload)
         body = response.get_data(as_text=True)
-        assert "1 ideas skipped (invalid links)" in body
+        assert "1 idea could not be imported" in body
         with app.app_context():
             assert InspirationIdea.query.filter_by(title="Evil").count() == 0
             fine = InspirationIdea.query.filter_by(wedding_id=empty_target,
                                                    title="Fine").one()
-            assert fine.image_url in (None, "")
+            assert fine.image_url is None
             assert fine.area == "other"
 
     def test_import_old_file_without_key(self, app, populated_client, empty_target):
@@ -527,3 +527,55 @@ class TestInspirationExportImport:
             idea = InspirationIdea.query.filter_by(wedding_id=empty_target).one()
             assert idea.photo_shot_id is None
             assert idea.is_favorite is True
+
+    def test_import_keeps_idea_timestamps(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        with app.app_context():
+            for title in ("Newer one", "Newer two"):
+                db.session.add(InspirationIdea(wedding_id=empty_target, title=title,
+                                               area="flowers", link_url="https://example.com/n"))
+            db.session.commit()
+        old = "2024-03-01T09:30:00"
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": "Old favourite", "area": "flowers", "link_url": "https://example.com/o",
+                 "created_at": old, "updated_at": "2024-03-02T10:00:00.500000"},
+                {"title": "Future dated", "area": "flowers", "link_url": "https://example.com/f",
+                 "created_at": "2999-01-01T00:00:00"},
+                {"title": "Garbage dated", "area": "flowers", "link_url": "https://example.com/g",
+                 "created_at": "not a date", "updated_at": 12345},
+            ],
+        }
+        before = datetime.utcnow() - timedelta(seconds=5)
+        upload(client, empty_target, payload)
+        with app.app_context():
+            from app import _ideas_for_page
+            ideas = {i.title: i for i in InspirationIdea.query.filter_by(wedding_id=empty_target)}
+            assert ideas["Old favourite"].created_at == datetime(2024, 3, 1, 9, 30)
+            assert ideas["Old favourite"].updated_at == datetime(2024, 3, 2, 10, 0, 0, 500000)
+            for title in ("Future dated", "Garbage dated"):
+                assert before <= ideas[title].created_at <= datetime.utcnow(), title
+                assert ideas[title].updated_at is not None
+            wedding = db.session.get(Wedding, empty_target)
+            shown, total = _ideas_for_page(wedding, "flowers_view")
+            assert total == 5
+            assert shown[-1].title == "Old favourite"
+            assert {i.title for i in shown[:2]} <= {"Newer one", "Newer two", "Future dated",
+                                                   "Garbage dated"}
+
+    def test_import_skips_idea_with_non_string_title(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": ["list"], "link_url": "https://example.com/a"},
+                {"title": 42, "link_url": "https://example.com/b"},
+                {"title": "Kept", "link_url": "https://example.com/c"},
+            ],
+        }
+        body = upload(client, empty_target, payload).get_data(as_text=True)
+        assert "2 ideas could not be imported" in body
+        with app.app_context():
+            titles = [i.title for i in InspirationIdea.query.filter_by(wedding_id=empty_target)]
+            assert titles == ["Kept"]

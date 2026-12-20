@@ -11,7 +11,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Saved inspiration** section (up to 6 ideas, favorites first) on the matching module pages
 - **Per-pose references** on the photo shot list: attach or detach an idea; printouts and the shot-list PDF show link text, not pictures
 - Shot list CSV export has a trailing `Reference links` column
-- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (older files import ideas with those links cleared)
+- Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
 
 ### Security
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters

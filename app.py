@@ -3119,12 +3119,19 @@ def _shot_references(wedding_id):
 @login_required
 def photos_attach_reference(wedding_id, shot_id):
     shot = get_entity_or_404(PhotoShot, shot_id, wedding_id)
-    idea_id = request.form.get('idea_id', type=int)
-    if idea_id is None or not 0 < idea_id < 2 ** 63:
+    idea_id = _safe_id(request.form.get('idea_id'))
+    if idea_id is None:
         flash('Choose an idea to attach.', 'error')
         return redirect(url_for('photos_view', wedding_id=wedding_id))
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
-    idea.photo_shot_id = shot.id
+    # Conditional UPDATE: a second tab must not move an idea that is already
+    # on another shot, and only photography ideas belong on the shot list.
+    attached = InspirationIdea.query.filter_by(
+        id=idea_id, wedding_id=wedding_id, area='photography', photo_shot_id=None,
+    ).update({'photo_shot_id': shot.id}, synchronize_session=False)
+    if not attached:
+        flash("That idea is already attached to a shot or isn't a photography idea.", 'error')
+        return redirect(url_for('photos_view', wedding_id=wedding_id))
     log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
     flash('Reference attached to the shot.', 'success')
@@ -3156,6 +3163,19 @@ _IDEA_LINK_FIELDS = (
 )
 
 
+def _safe_id(value):
+    """A positive id that fits SQLite's 64-bit integers, or None."""
+    try:
+        entity_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    return entity_id if 0 < entity_id < 2 ** 63 else None
+
+
+def _has_control_chars(text):
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
 def _parse_idea_form(form, wedding_id):
     """Clean the idea form. Returns (values, errors); nothing is saved here.
 
@@ -3177,6 +3197,8 @@ def _parse_idea_form(form, wedding_id):
         errors.append('Give the idea a title.')
     elif len(values['title']) > 200:
         errors.append('Titles can be at most 200 characters.')
+    elif _has_control_chars(values['title']):
+        errors.append("Titles can't contain control characters.")
 
     url_error = False
     for field, require_https in (('link_url', False), ('image_url', True)):
@@ -3193,30 +3215,44 @@ def _parse_idea_form(form, wedding_id):
         values[field] = None
         if not raw:
             continue
-        try:
-            entity_id = int(raw)
-        except ValueError:
-            entity_id = None
-        if entity_id is not None and not 0 < entity_id < 2 ** 63:
-            entity_id = None  # SQLite integers overflow past this
+        entity_id = _safe_id(raw)
         entity = db.session.get(model, entity_id) if entity_id is not None else None
         if entity is None or entity.wedding_id != wedding_id:
             errors.append(f"That {noun} isn't part of this wedding.")
         else:
             values[field] = entity_id
 
+    # Only photography ideas sit on the shot list; moving one elsewhere
+    # takes it off its shot.
+    if values['area'] != 'photography':
+        values['photo_shot_id'] = None
+
     return values, errors
 
 
-def _idea_return_url(wedding_id, return_to):
-    """Only module pages that show ideas are valid return targets."""
+def _board_filters(source):
+    """The board's filters from request args/form, validated: only known area
+    keys and the literal flag '1'. Returns url_for keyword arguments."""
+    filters = {}
+    areas = [a for a in source.getlist('area') if a in _INSPIRATION_AREA_KEYS]
+    if areas:
+        filters['area'] = areas
+    for flag in ('favorites', 'decided'):
+        if source.get(flag) == '1':
+            filters[flag] = '1'
+    return filters
+
+
+def _idea_return_url(wedding_id, return_to, filters=None):
+    """Only module pages that show ideas are valid return targets; the board
+    gets its validated filters back, never a URL taken from the request."""
     if return_to in INSPIRATION_AREA_PAGES:
         return url_for(return_to, wedding_id=wedding_id)
-    return url_for('inspiration_view', wedding_id=wedding_id)
+    return url_for('inspiration_view', wedding_id=wedding_id, **(filters or {}))
 
 
 def _render_idea_form(wedding, idea, values, errors, return_to):
-    allow_external_images()
+    # The form shows no picture of the idea, so it keeps the strict image CSP.
     return render_template(
         'inspiration/form.html', wedding=wedding, idea=idea, values=values,
         errors=errors, return_to=return_to, areas=INSPIRATION_AREAS,
@@ -3252,9 +3288,10 @@ def _inspiration_context(wedding, endpoint):
 @login_required
 def inspiration_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
-    areas = [a for a in request.args.getlist('area') if a in _INSPIRATION_AREA_KEYS]
-    favorites_only = request.args.get('favorites') == '1'
-    decided_only = request.args.get('decided') == '1'
+    filters = _board_filters(request.args)
+    areas = filters.get('area', [])
+    favorites_only = 'favorites' in filters
+    decided_only = 'decided' in filters
 
     query = InspirationIdea.query.filter_by(wedding_id=wedding_id)
     if areas:
@@ -3293,8 +3330,8 @@ def inspiration_add(wedding_id):
     return_to = request.args.get('return_to', '')
     area = request.args.get('area')
     values = {'area': area if area in _INSPIRATION_AREA_KEYS else 'other'}
-    shot_id = request.args.get('shot_id', type=int)
-    if shot_id and 0 < shot_id < 2 ** 63:
+    shot_id = _safe_id(request.args.get('shot_id'))
+    if shot_id is not None:
         shot = db.session.get(PhotoShot, shot_id)
         if shot is not None and shot.wedding_id == wedding_id:
             values['photo_shot_id'] = shot.id
@@ -3334,7 +3371,8 @@ def inspiration_delete(wedding_id, idea_id):
     db.session.delete(idea)
     db.session.commit()
     flash('Idea removed.', 'success')
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 
 @app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/favorite', methods=['POST'])
@@ -3342,9 +3380,9 @@ def inspiration_delete(wedding_id, idea_id):
 def inspiration_toggle_favorite(wedding_id, idea_id):
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
     idea.is_favorite = not idea.is_favorite
-    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 
 @app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/decided', methods=['POST'])
@@ -3352,9 +3390,9 @@ def inspiration_toggle_favorite(wedding_id, idea_id):
 def inspiration_toggle_decided(wedding_id, idea_id):
     idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
     idea.is_decided = not idea.is_decided
-    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
-    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', ''),
+                                     _board_filters(request.form)))
 
 # ============================================
 # MUSIC & PLAYLIST ROUTES
@@ -7260,7 +7298,8 @@ def import_wedding_json(wedding_id):
                     urls[field] = validate_external_url(raw, require_https=require_https) if isinstance(raw, str) else ''
                 except ValueError:
                     urls[field] = ''
-            title = sanitize_string(str(idea_data.get('title') or ''), max_length=200)
+            raw_title = idea_data.get('title')
+            title = sanitize_string(raw_title, max_length=200) if isinstance(raw_title, str) else ''
             if not title or not (urls['link_url'] or urls['image_url']):
                 ideas_skipped += 1
                 continue
@@ -7269,6 +7308,14 @@ def import_wedding_json(wedding_id):
             for field, map_key in (('task_id', 'tasks'), ('photo_shot_id', 'photo_shots'), ('vendor_id', 'vendors')):
                 old_id = idea_data.get(field)
                 refs[field] = id_maps[map_key].get(old_id) if isinstance(old_id, int) and not isinstance(old_id, bool) else None
+            # Keep the exported timestamps so module previews ("newest first")
+            # keep their order; missing, bad or future ones get the default.
+            stamps = {}
+            for field in ('created_at', 'updated_at'):
+                raw = idea_data.get(field)
+                parsed = _parse_dt(raw) if isinstance(raw, str) else None
+                if parsed is not None and parsed <= datetime.utcnow():
+                    stamps[field] = parsed
             db.session.add(InspirationIdea(
                 wedding_id=wedding_id,
                 title=title,
@@ -7279,6 +7326,7 @@ def import_wedding_json(wedding_id):
                 is_favorite=_safe_bool(idea_data.get('is_favorite')),
                 is_decided=_safe_bool(idea_data.get('is_decided')),
                 **refs,
+                **stamps,
             ))
             idea_count += 1
         counts['inspiration_ideas'] = idea_count
@@ -7286,7 +7334,10 @@ def import_wedding_json(wedding_id):
     db.session.commit()
 
     summary_parts = [f'{v} {k.replace("_", " ")}' for k, v in counts.items() if v > 0]
-    skipped_note = f' {ideas_skipped} ideas skipped (invalid links).' if ideas_skipped else ''
+    skipped_note = ''
+    if ideas_skipped:
+        noun = 'idea' if ideas_skipped == 1 else 'ideas'
+        skipped_note = f' {ideas_skipped} {noun} could not be imported.'
     if summary_parts:
         flash(f'Successfully imported: {", ".join(summary_parts)}.{skipped_note}', 'success')
     else:

@@ -272,7 +272,7 @@ def validate_external_url(value, *, require_https=False, max_length=2000):
         has_credentials = parts.username is not None or parts.password is not None
         parts.port  # noqa: B018 - raises ValueError on a malformed port
     except ValueError:
-        raise ValueError("That doesn't look like a valid web address.")
+        raise ValueError("That doesn't look like a valid web address.") from None
     if require_https:
         if scheme != 'https':
             raise ValueError("Image addresses must start with https://.")
