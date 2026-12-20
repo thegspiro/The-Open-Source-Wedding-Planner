@@ -72,6 +72,9 @@ RETRY=''
 UPDATING=0
 ROLLING_BACK=0
 NEW_IMAGE_BUILT=0
+# 1 from just before the new image is built: from then on the image may
+# have been replaced, even before this script sees the build finish.
+BUILD_STARTED=0
 # before_stop until the app is about to be stopped, then stopping. A run
 # interrupted before the stop is recovered without stopping the app.
 PHASE=before_stop
@@ -364,6 +367,7 @@ write_state() {
         printf 'BACKUP_FILE=%s\n' "$BACKUP_FILE"
         printf 'RETRY=%s\n' "$RETRY"
         printf 'PHASE=%s\n' "$PHASE"
+        printf 'BUILD_STARTED=%s\n' "$BUILD_STARTED"
     } >"$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE" && sync
 }
 
@@ -390,6 +394,12 @@ load_state() {
     case "$PHASE" in
         before_stop|stopping) ;;
         '') PHASE=stopping ;;
+        *) return 1 ;;
+    esac
+    BUILD_STARTED=$(state_value BUILD_STARTED)
+    case "$BUILD_STARTED" in
+        0|1) ;;
+        '') BUILD_STARTED=1 ;;
         *) return 1 ;;
     esac
     is_commit_id "$OLD_REV" || return 1
@@ -556,8 +566,9 @@ on_signal() {
     if [ "$UPDATING" -eq 1 ] && [ "$ROLLING_BACK" -eq 0 ]; then
         if [ "$PHASE" = before_stop ]; then
             # The signal may have arrived after a build finished but before
-            # this script recorded it, so the old image must be rebuilt.
-            NEW_IMAGE_BUILT=1
+            # this script recorded it, so once a build has started the old
+            # image must be rebuilt.
+            NEW_IMAGE_BUILT=$BUILD_STARTED
             abandon_before_stop "The update was interrupted."
         fi
         roll_back "The update was interrupted."
@@ -635,8 +646,8 @@ if [ -f "$STATE_FILE" ]; then
     UPDATING=1
     if [ "$PHASE" = before_stop ]; then
         # The app was never stopped: put the code and image back around it.
-        # Whether a new image was built is not recorded, so always rebuild.
-        NEW_IMAGE_BUILT=1
+        # If the build had started, the image may have been replaced.
+        NEW_IMAGE_BUILT=$BUILD_STARTED
         abandon_before_stop "The previous update (to ${NEW_REV:-unknown}) did not finish; the app was not stopped." "$RETRY"
     fi
     roll_back "The previous update (to ${NEW_REV:-unknown}) did not finish." "$RETRY"
@@ -708,6 +719,11 @@ fi
 
 # Build while the current version keeps serving. A failed build leaves the
 # running container untouched.
+BUILD_STARTED=1
+if ! write_state; then
+    BUILD_STARTED=0
+    abandon_before_stop "Could not record in $REPO_DIR/$STATE_FILE that the new image is being built, so it was not."
+fi
 log INFO "Building the new image."
 if ! run_logged compose build "$SERVICE"; then
     abandon_before_stop "Building the new version failed."

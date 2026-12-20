@@ -899,6 +899,53 @@ class TestInterruption:
         assert not deployment.state_file.exists()
         assert not _ran(deployment.docker_calls(), "compose stop")
 
+    def test_sigterm_before_the_build_does_not_need_the_old_image(self, deployment, monkeypatch):
+        """Nothing has touched the image yet, so a failed rebuild must not block updates."""
+        before = deployment.head()
+        real_git = shutil.which("git")
+        fake_git = deployment.bin_path / "git"
+        fake_git.write_text(
+            "#!/bin/sh\n"
+            '[ "$1" = merge ] && sleep 2\n'
+            f'exec "{real_git}" "$@"\n'
+        )
+        fake_git.chmod(0o755)
+        monkeypatch.setenv("STUB_BUILD_RC", "1")
+        new = deployment.push_commit()
+        proc = subprocess.Popen(
+            ["sh", str(deployment.script)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        deadline = time.time() + 30
+        while not (deployment.state_file.exists()
+                   and "PHASE=before_stop" in deployment.state_file.read_text()):
+            assert time.time() < deadline, "the update never started"
+            time.sleep(0.05)
+        time.sleep(0.3)  # inside the fast-forward
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=60)
+
+        assert proc.returncode == 1, out + err
+        assert not deployment.state_file.exists()
+        assert deployment.head() == before
+        assert deployment.failed_file.read_text().strip() == new
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+    def test_recovery_before_the_build_does_not_need_the_old_image(self, deployment, monkeypatch):
+        old = deployment.head()
+        new = deployment.push_commit()
+        _git(deployment.path, "pull", "--quiet", "--ff-only")
+        deployment.state_file.write_text(
+            f"OLD_REV={old}\nNEW_REV={new}\nDB_FILE={deployment.db}\nBACKUP_FILE=\n"
+            "RETRY=\nPHASE=before_stop\nBUILD_STARTED=0\n"
+        )
+        monkeypatch.setenv("STUB_BUILD_RC", "1")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.head() == old
+        assert not deployment.state_file.exists()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
     def test_next_run_finishes_a_killed_update(self, deployment):
         """kill -9 or power loss leaves the state file; the next run rolls back."""
         old = deployment.head()
