@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from app import KNOWN_DEFAULT_SECRET_KEYS, check_secret_key
+from app import KNOWN_DEFAULT_SECRET_KEYS, check_secret_key, resolve_secret_key
 
 ROOT = Path(__file__).resolve().parent.parent
 GUNICORN = {'SERVER_SOFTWARE': 'gunicorn/22.0.0'}
@@ -39,6 +39,45 @@ def test_a_real_key_is_accepted_quietly(caplog):
     assert caplog.text == ''
 
 
+REAL_KEY = 'a-real-random-key-0123456789abcdef0123456789abcdef'
+
+
+def test_secret_key_file_is_read_when_secret_key_is_unset(tmp_path):
+    """Docker secrets, as the Swarm guide uses them: the file ends in a newline."""
+    secret = tmp_path / 'secret_key'
+    secret.write_text(REAL_KEY + '\n')
+    assert resolve_secret_key({'SECRET_KEY_FILE': str(secret)}) == REAL_KEY
+    assert resolve_secret_key({'SECRET_KEY': '', 'SECRET_KEY_FILE': str(secret)}) == REAL_KEY
+
+
+def test_secret_key_wins_over_secret_key_file(tmp_path):
+    secret = tmp_path / 'secret_key'
+    secret.write_text('from-the-file')
+    assert resolve_secret_key({'SECRET_KEY': REAL_KEY, 'SECRET_KEY_FILE': str(secret)}) == REAL_KEY
+
+
+def test_without_either_the_development_default_is_used():
+    assert resolve_secret_key({}) == 'dev-secret-key-change-in-production'
+
+
+def test_unreadable_secret_key_file_stops_without_showing_contents(tmp_path):
+    with pytest.raises(RuntimeError, match='could not be read.*Refusing to start'):
+        resolve_secret_key({'SECRET_KEY_FILE': str(tmp_path / 'missing')})
+    binary = tmp_path / 'binary'
+    binary.write_bytes(b'\xff\xfe' + REAL_KEY.encode())
+    with pytest.raises(RuntimeError) as raised:
+        resolve_secret_key({'SECRET_KEY_FILE': str(binary)})
+    assert REAL_KEY not in str(raised.value)
+
+
+def test_empty_or_default_secret_key_file_is_refused_under_gunicorn(tmp_path):
+    for content in ('\n', 'change-me-to-a-random-string\n'):
+        secret = tmp_path / 'secret_key'
+        secret.write_text(content)
+        with pytest.raises(RuntimeError, match='Refusing to start'):
+            check_secret_key(resolve_secret_key({'SECRET_KEY_FILE': str(secret)}), GUNICORN)
+
+
 def test_every_key_published_in_the_repository_is_known():
     """A new example key elsewhere must be added to the list, or it would be accepted."""
     published = set()
@@ -52,20 +91,26 @@ def test_every_key_published_in_the_repository_is_known():
 
 @pytest.mark.skipif(shutil.which('gunicorn') is None and not (Path(sys.executable).parent / 'gunicorn').exists(),
                     reason='gunicorn is not installed')
-@pytest.mark.parametrize('key, starts', [
-    ('your-secret-key-change-in-production', False),
-    (None, False),
-    ('a-real-random-key-0123456789abcdef0123456789abcdef', True),
+@pytest.mark.parametrize('key, key_file, starts', [
+    ('your-secret-key-change-in-production', None, False),
+    (None, None, False),
+    (REAL_KEY, None, True),
+    (None, REAL_KEY + '\n', True),
+    (None, 'dev-secret-key-change-in-production\n', False),
 ])
-def test_gunicorn_as_the_image_runs_it(tmp_path, key, starts):
+def test_gunicorn_as_the_image_runs_it(tmp_path, key, key_file, starts):
     """Start gunicorn with --preload, as the Dockerfile does."""
     gunicorn = Path(sys.executable).parent / 'gunicorn'
     command = [str(gunicorn) if gunicorn.exists() else 'gunicorn',
                '--bind', '127.0.0.1:0', '--workers', '1', '--preload', 'app:app']
-    env = {k: v for k, v in os.environ.items() if k not in ('SECRET_KEY', 'SERVER_SOFTWARE')}
+    env = {k: v for k, v in os.environ.items()
+           if k not in ('SECRET_KEY', 'SECRET_KEY_FILE', 'SERVER_SOFTWARE')}
     env['DATABASE_URL'] = f'sqlite:///{tmp_path / "test.db"}'
     if key is not None:
         env['SECRET_KEY'] = key
+    if key_file is not None:
+        (tmp_path / 'secret_key').write_text(key_file)
+        env['SECRET_KEY_FILE'] = str(tmp_path / 'secret_key')
     log = tmp_path / 'gunicorn.log'
     with log.open('w') as out:
         proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)

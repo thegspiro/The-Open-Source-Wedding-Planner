@@ -14,6 +14,8 @@ Common issues, edge cases, and their solutions.
 
 **Fix:** Generate a key with `openssl rand -hex 32` (or `python3 -c "import secrets; print(secrets.token_hex(32))"`), set it as `SECRET_KEY` (in `.env` for Docker Compose, or in the container's settings on Unraid), and start the container again. Everyone is signed out once. Keep the same key from then on.
 
+With Docker secrets (`SECRET_KEY_FILE`), check that the secret holds a real key. If the log says `SECRET_KEY_FILE is set to ... could not be read`, the file isn't mounted at that path, or the container can't read it.
+
 ---
 
 ## Database & Migration Issues
