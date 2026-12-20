@@ -3052,7 +3052,14 @@ def itinerary_import_people(wedding_id):
 def photos_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     shots = wedding.photo_shots
+    attachable_ideas = InspirationIdea.query.filter(
+        InspirationIdea.wedding_id == wedding_id,
+        InspirationIdea.area == 'photography',
+        InspirationIdea.photo_shot_id.is_(None),
+    ).order_by(InspirationIdea.title).all()
     return render_template('photos/view.html', wedding=wedding, shots=shots,
+                         shot_refs=_shot_references(wedding_id),
+                         attachable_ideas=attachable_ideas,
                          **_inspiration_context(wedding, 'photos_view'))
 
 @app.route('/wedding/<int:wedding_id>/photos/add', methods=['GET', 'POST'])
@@ -3089,6 +3096,52 @@ def photos_toggle(wedding_id, shot_id):
     shot = get_entity_or_404(PhotoShot, shot_id, wedding_id)
     shot.captured = not shot.captured
     db.session.commit()
+    return redirect(url_for('photos_view', wedding_id=wedding_id))
+
+
+def _shot_references(wedding_id):
+    """This wedding's ideas attached to shots, grouped by shot id, oldest first.
+
+    Filtered by the idea's own wedding rather than read through
+    PhotoShot.reference_ideas, so a stale photo_shot_id on another wedding's
+    idea can never surface on this wedding's shot list, printout or CSV.
+    """
+    refs = {}
+    ideas = InspirationIdea.query.filter(
+        InspirationIdea.wedding_id == wedding_id,
+        InspirationIdea.photo_shot_id.isnot(None),
+    ).order_by(InspirationIdea.created_at, InspirationIdea.id).all()
+    for idea in ideas:
+        refs.setdefault(idea.photo_shot_id, []).append(idea)
+    return refs
+
+@app.route('/wedding/<int:wedding_id>/photos/<int:shot_id>/references/attach', methods=['POST'])
+@login_required
+def photos_attach_reference(wedding_id, shot_id):
+    shot = get_entity_or_404(PhotoShot, shot_id, wedding_id)
+    idea_id = request.form.get('idea_id', type=int)
+    if idea_id is None or not 0 < idea_id < 2 ** 63:
+        flash('Choose an idea to attach.', 'error')
+        return redirect(url_for('photos_view', wedding_id=wedding_id))
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    idea.photo_shot_id = shot.id
+    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
+    db.session.commit()
+    flash('Reference attached to the shot.', 'success')
+    return redirect(url_for('photos_view', wedding_id=wedding_id))
+
+@app.route('/wedding/<int:wedding_id>/photos/<int:shot_id>/references/<int:idea_id>/detach',
+           methods=['POST'])
+@login_required
+def photos_detach_reference(wedding_id, shot_id, idea_id):
+    shot = get_entity_or_404(PhotoShot, shot_id, wedding_id)
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    if idea.photo_shot_id != shot.id:
+        abort(404)
+    idea.photo_shot_id = None
+    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
+    db.session.commit()
+    flash('Reference removed from the shot. The idea is still on your board.', 'success')
     return redirect(url_for('photos_view', wedding_id=wedding_id))
 
 # ============================================
@@ -6009,7 +6062,7 @@ def print_shot_list(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     shots = sorted(wedding.photo_shots, key=lambda x: (x.category or '', x.priority or ''))
     return _render_or_pdf('print/shot_list.html', f'shot_list_{wedding_id}.pdf',
-                          wedding=wedding, shots=shots)
+                          wedding=wedding, shots=shots, shot_refs=_shot_references(wedding_id))
 
 @app.route('/wedding/<int:wedding_id>/print/emergency-contacts')
 @login_required
@@ -6098,6 +6151,7 @@ def _get_print_context(document_type, wedding):
         ctx['vendors'] = wedding.vendors
     elif document_type == 'shot_list':
         ctx['shots'] = sorted(wedding.photo_shots, key=lambda x: (x.category or '', x.priority or ''))
+        ctx['shot_refs'] = _shot_references(wedding.id)
     elif document_type == 'emergency_contacts':
         ctx['vendors'] = wedding.vendors
         ctx['participants'] = wedding.participants
@@ -6536,11 +6590,15 @@ def export_photos_csv(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(['Category', 'Description', 'People', 'Priority', 'Captured', 'Notes'])
+    writer.writerow(['Category', 'Description', 'People', 'Priority', 'Captured', 'Notes',
+                     'Reference links'])
+    shot_refs = _shot_references(wedding_id)
     for s in wedding.photo_shots:
         writer.writerow([
             s.category or '', s.description, s.people or '', s.priority or '',
-            'Yes' if s.captured else 'No', s.notes or ''
+            'Yes' if s.captured else 'No', s.notes or '',
+            '\n'.join(url for url in (i.link_url or i.image_url for i in shot_refs.get(s.id, []))
+                      if url)
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'

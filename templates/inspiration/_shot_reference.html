@@ -1,0 +1,18 @@
+{# Compact reference attached to one shot. Expects: idea, shot, wedding. #}
+{% set idea_host = idea.link_host or idea.image_host %}
+<li class="shot-reference">
+    {% if idea.image_url %}
+    <img src="{{ idea.image_url }}" alt="{{ idea.title }}" class="shot-reference-thumb"
+         referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none';">
+    {% endif %}
+    <div class="shot-reference-body">
+        <strong>{{ idea.title }}</strong>
+        {% if idea.link_url %}
+        <a href="{{ idea.link_url }}" target="_blank" rel="noopener noreferrer nofollow">Open link</a>
+        {% endif %}
+        <span class="text-muted">({{ idea_host }})</span>
+    </div>
+    <form method="POST" action="{{ url_for('photos_detach_reference', wedding_id=wedding.id, shot_id=shot.id, idea_id=idea.id) }}" class="form-inline">
+        <button type="submit" class="btn-secondary btn-small" aria-label="Detach {{ idea.title }} from this shot">Detach</button>
+    </form>
+</li>
