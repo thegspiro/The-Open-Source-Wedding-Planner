@@ -51,6 +51,7 @@ wedding-organizer/
 ├── Dockerfile
 ├── .env.example            # Environment configuration reference
 ├── scripts/backup.sh       # Database backup and restore script
+├── scripts/auto-update.sh  # Scheduled update with backup and rollback
 └── docs/                   # Documentation
     ├── WIKI.md             # This file
     ├── TRAINING.md         # User training guide

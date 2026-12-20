@@ -26,6 +26,10 @@ venv/
 # Backups
 backups/
 
+# scripts/auto-update.sh run log and lock
+logs/
+.auto-update.lock/
+
 # IDE
 .vscode/
 .idea/

@@ -242,6 +242,50 @@ flask db upgrade
 
 > **Note:** New tables are created automatically on startup via `db.create_all()`, but changes to existing tables (new columns, type changes) require running `flask db upgrade`. Always back up your database before updating.
 
+### Automatic Nightly Updates (Docker Compose)
+
+For a Docker Compose deployment from a git clone, `scripts/auto-update.sh` can do the update above for you on a schedule. Each run:
+
+1. Checks GitHub for new commits on `main`, and exits if there are none.
+2. Pulls the new code and builds the new image while the current version keeps running.
+3. Stops the app and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db`.
+4. Runs `flask db upgrade` before the new version starts.
+5. Starts the new version and waits for its health check to pass.
+
+If any step fails, or the new version does not become healthy, the script puts back the previous code and the backed-up database and restarts the previous version. The database as it was after the failed attempt is kept as `backups/wedding_organizer_failed_update_<timestamp>.db`.
+
+To run it every night at 3 am with cron:
+
+```bash
+chmod +x scripts/auto-update.sh
+crontab -e
+# add:
+0 3 * * * /path/to/wedding-organizer/scripts/auto-update.sh
+```
+
+On Unraid, use the User Scripts plugin instead (see [Unraid](docs/DEPLOYMENT-GUIDES.md#automatic-nightly-updates-on-unraid)). Cron uses the server's time zone.
+
+Every run is logged to `logs/auto-update.log`. The script **skips** the update and logs why if:
+
+- tracked files in the clone have local changes (so they are not overwritten),
+- the clone is not on `main`, or has commits that are not on GitHub's `main`,
+- the app is not running, or the database is not at `instance/wedding_organizer.db`,
+- or a previous run is still in progress.
+
+Exit status `0` means up to date, updated, or skipped because the app was stopped. `1` means the update was refused or rolled back, and the previous version is running. `2` means the rollback itself failed and the app needs attention.
+
+If the log says no running container was found while the app is running, it was started under a different Compose project name than the clone's directory name. Set `COMPOSE_PROJECT_NAME` to that name for the script (run `docker ps --format '{{.Label "com.docker.compose.project"}}' --filter name=wedding-organizer` to see it).
+
+Optional settings, as environment variables: `AUTO_UPDATE_DB_PATH` (if `DATABASE_URL` points somewhere else), `AUTO_UPDATE_BACKUP_DIR`, `AUTO_UPDATE_LOG`, `AUTO_UPDATE_HEALTH_TIMEOUT` (seconds, default `180`) and `AUTO_UPDATE_HEALTH_INTERVAL` (seconds, default `5`).
+
+> **Note:** Tracking `main` means every merged change is deployed by the next morning. Changes made through the app in the minute or two around 3 am may be lost if an update is rolled back. They remain in the `failed_update` copy.
+
+If the log reports `dubious ownership`, the clone is owned by a different user than the one running the script. Run this once as that user to tell git the directory is trusted:
+
+```bash
+git config --global --add safe.directory /path/to/wedding-organizer
+```
+
 ---
 
 ## Platform-Specific Guides

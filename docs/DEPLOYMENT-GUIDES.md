@@ -87,6 +87,30 @@ If you have the **Docker Compose Manager** plugin installed:
    docker-compose up -d
    ```
 
+### Automatic Nightly Updates on Unraid
+
+With Option C, `scripts/auto-update.sh` can update the app every night when GitHub's `main` branch has new commits. It backs up the database, migrates it and rolls back on failure; see [Automatic Nightly Updates](../INSTALL.md#automatic-nightly-updates-docker-compose) for details.
+
+1. Install the **User Scripts** plugin from Community Applications
+2. Go to **Settings** → **User Scripts** → **Add New Script** and name it `wedding-organizer-update`
+3. Edit the script and replace its contents with:
+   ```bash
+   #!/bin/bash
+   /mnt/user/appdata/wedding-organizer/scripts/auto-update.sh
+   ```
+4. Set the schedule to **Custom** and enter `0 3 * * *` (3 am every day, in the time zone set under **Settings** → **Date and Time**)
+5. Click **Apply**
+
+If you started the stack from the **Compose Manager** plugin's UI rather than with `docker-compose up -d` in the clone, add `export COMPOSE_PROJECT_NAME=<your stack's project name>` above the update line, so the script finds the running container.
+
+Click **Run Script** once to check it works; it should log `Already up to date`. Results are written to `/mnt/user/appdata/wedding-organizer/logs/auto-update.log`, and pre-update database backups go to `/mnt/user/appdata/wedding-organizer/backups/`.
+
+User Scripts runs as `root`. Unraid keeps root's home directory in memory, so if the log reports `dubious ownership`, put the fix in the user script itself, before the update line:
+
+```bash
+git config --global --add safe.directory /mnt/user/appdata/wedding-organizer
+```
+
 ### Accessing on Unraid
 
 - **Local:** `http://YOUR_UNRAID_IP:4345`
