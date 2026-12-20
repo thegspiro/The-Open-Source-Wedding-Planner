@@ -68,23 +68,36 @@ The template and the Option B container use the pre-built image `ghcr.io/thegspi
 
 Pulling a new image does **not** migrate the database. The app adds missing tables when it starts, but it does not add new columns to existing ones, so a version that needs a migration can fail with `no such column`. Update from the Unraid terminal instead of clicking **Apply update** on its own. These steps assume the container is named `wedding-organizer` and its data is at `/mnt/user/appdata/wedding-organizer`; use your own name and **App Data** path.
 
+Set `DB` to the database file name. It is `wedding_organizer.db` unless you set `DATABASE_URL` on the container to `sqlite:///<name>.db`, in which case it is `<name>.db`. If `DATABASE_URL` is anything else (an absolute path, or not SQLite), these steps do not apply. The commands pass `DATABASE_URL` explicitly, so the migration always works on the file that was just backed up. Each step runs only if the one before it succeeded:
+
 ```bash
 IMAGE=ghcr.io/thegspiro/the-open-source-wedding-planner:latest
 DATA=/mnt/user/appdata/wedding-organizer
+DB=wedding_organizer.db
+BACKUP="$DATA/$DB.pre-update-$(date +%Y%m%d_%H%M%S)"
 
-docker pull "$IMAGE"
-docker stop wedding-organizer
-cp "$DATA/wedding_organizer.db" "$DATA/wedding_organizer.db.pre-update"
-
-docker run --rm -v "$DATA:/app/instance" \
+docker pull "$IMAGE" &&
+docker stop wedding-organizer &&
+cp "$DATA/$DB" "$BACKUP" && cmp -s "$DATA/$DB" "$BACKUP" &&
+echo "Backup verified: $BACKUP" &&
+docker run --rm -v "$DATA:/app/instance" -e DATABASE_URL="sqlite:///$DB" \
   -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 \
-  "$IMAGE" python scripts/baseline_migrations.py
-docker run --rm -v "$DATA:/app/instance" \
+  "$IMAGE" python scripts/baseline_migrations.py &&
+docker run --rm -v "$DATA:/app/instance" -e DATABASE_URL="sqlite:///$DB" \
   -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 \
-  "$IMAGE" flask db upgrade
+  "$IMAGE" flask db upgrade &&
+echo "Migrated. Now apply the update in the Docker tab." ||
+echo "STOPPED: a step failed. Do not start the new version."
 ```
 
-If you set `DATABASE_URL` on the container, add the same `-e DATABASE_URL=...` to both `docker run` commands. Then, in the **Docker** tab, click the container's icon and choose **Apply update** (or **Start** if it already shows as up to date). If either command fails, do not start the new version: run `cp "$DATA/wedding_organizer.db.pre-update" "$DATA/wedding_organizer.db"`, then edit the container, set **Repository** to the `sha-<commit>` tag you were running before, and apply. [Why the baseline step](../INSTALL.md#updating) is needed is explained in INSTALL.md.
+If it ends with `Migrated`, go to the **Docker** tab, click the container's icon and choose **Apply update** (or **Start** if it already shows as up to date).
+
+If it ends with `STOPPED`, do not start the new version:
+
+- If the output never printed `Backup verified`, the database was not changed. Start the container again as it was.
+- If it did, a migration step failed. Run `cp "$BACKUP" "$DATA/$DB"` in the same terminal to put the verified backup back. Then edit the container, set **Repository** to the `sha-<commit>` tag you were running before, and apply.
+
+[Why the baseline step](../INSTALL.md#updating) is needed is explained in INSTALL.md.
 
 The nightly auto-update script only works with Option C, because it updates from a git clone.
 

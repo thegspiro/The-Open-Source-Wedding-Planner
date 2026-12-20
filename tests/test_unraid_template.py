@@ -32,7 +32,9 @@ def test_repository_is_the_published_ghcr_image():
 def test_publish_workflow_uses_ghcr_and_lowercases_the_name():
     workflow = (ROOT / '.github/workflows/publish-image.yml').read_text()
     assert 'name="ghcr.io/$(printf \'%s\' "$REPOSITORY" | tr \'[:upper:]\' \'[:lower:]\')"' in workflow
-    assert '$name:latest' in workflow
+    assert 'imagetools create --tag "$NAME:latest"' in workflow
+    # latest moves only to main's current tip, so re-runs cannot roll it back.
+    assert 'commits/main' in workflow
 
 
 def test_template_tag_is_published():
