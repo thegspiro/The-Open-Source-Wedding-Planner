@@ -47,7 +47,7 @@ from functools import wraps
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
-from security import init_security, rate_limit, sanitize_string, validate_email, validate_phone, validate_password_strength, validate_rsvp_submission, validate_time_string, validate_name_pronunciation, validate_text_field, ROLE_HIERARCHY
+from security import init_security, rate_limit, sanitize_string, validate_email, validate_phone, validate_password_strength, validate_rsvp_submission, validate_time_string, validate_name_pronunciation, validate_text_field, validate_external_url, ROLE_HIERARCHY
 
 __version__ = '2.10.0'
 
@@ -3070,6 +3070,197 @@ def photos_toggle(wedding_id, shot_id):
     shot.captured = not shot.captured
     db.session.commit()
     return redirect(url_for('photos_view', wedding_id=wedding_id))
+
+# ============================================
+# INSPIRATION BOARD ROUTES
+# ============================================
+
+_INSPIRATION_AREA_KEYS = {key for key, _label in INSPIRATION_AREAS}
+_IDEA_LINK_FIELDS = (
+    ('vendor_id', Vendor, 'vendor'),
+    ('task_id', Task, 'task'),
+    ('photo_shot_id', PhotoShot, 'shot'),
+)
+
+
+def _parse_idea_form(form, wedding_id):
+    """Clean the idea form. Returns (values, errors); nothing is saved here.
+
+    URLs go through validate_external_url, never sanitize_string, so long CDN
+    image addresses are kept whole.
+    """
+    errors = []
+    values = {
+        'title': (form.get('title') or '').strip(),
+        'link_url': (form.get('link_url') or '').strip(),
+        'image_url': (form.get('image_url') or '').strip(),
+        'notes': sanitize_string(form.get('notes'), max_length=5000),
+        'area': form.get('area') if form.get('area') in _INSPIRATION_AREA_KEYS else 'other',
+        'is_favorite': bool(form.get('is_favorite')),
+        'is_decided': bool(form.get('is_decided')),
+    }
+
+    if not values['title']:
+        errors.append('Give the idea a title.')
+    elif len(values['title']) > 200:
+        errors.append('Titles can be at most 200 characters.')
+
+    url_error = False
+    for field, require_https in (('link_url', False), ('image_url', True)):
+        try:
+            values[field] = validate_external_url(values[field], require_https=require_https) or None
+        except ValueError as exc:
+            errors.append(str(exc))
+            url_error = True  # keep the raw value so the form can show it back
+    if not url_error and not values['link_url'] and not values['image_url']:
+        errors.append('Add a link or an image address so you can find this idea again.')
+
+    for field, model, noun in _IDEA_LINK_FIELDS:
+        raw = (form.get(field) or '').strip()
+        values[field] = None
+        if not raw:
+            continue
+        try:
+            entity_id = int(raw)
+        except ValueError:
+            entity_id = None
+        if entity_id is not None and not 0 < entity_id < 2 ** 63:
+            entity_id = None  # SQLite integers overflow past this
+        entity = db.session.get(model, entity_id) if entity_id is not None else None
+        if entity is None or entity.wedding_id != wedding_id:
+            errors.append(f"That {noun} isn't part of this wedding.")
+        else:
+            values[field] = entity_id
+
+    return values, errors
+
+
+def _idea_return_url(wedding_id, return_to):
+    """Only module pages that show ideas are valid return targets."""
+    if return_to in INSPIRATION_AREA_PAGES:
+        return url_for(return_to, wedding_id=wedding_id)
+    return url_for('inspiration_view', wedding_id=wedding_id)
+
+
+def _render_idea_form(wedding, idea, values, errors, return_to):
+    allow_external_images()
+    return render_template(
+        'inspiration/form.html', wedding=wedding, idea=idea, values=values,
+        errors=errors, return_to=return_to, areas=INSPIRATION_AREAS,
+        cancel_url=_idea_return_url(wedding.id, return_to),
+        vendors=Vendor.query.filter_by(wedding_id=wedding.id).order_by(Vendor.business_name).all(),
+        tasks=Task.query.filter_by(wedding_id=wedding.id).order_by(Task.title).all(),
+        shots=PhotoShot.query.filter_by(wedding_id=wedding.id).order_by(PhotoShot.description).all(),
+    )
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration')
+@login_required
+def inspiration_view(wedding_id):
+    wedding = get_wedding_or_403(wedding_id)
+    areas = [a for a in request.args.getlist('area') if a in _INSPIRATION_AREA_KEYS]
+    favorites_only = request.args.get('favorites') == '1'
+    decided_only = request.args.get('decided') == '1'
+
+    query = InspirationIdea.query.filter_by(wedding_id=wedding_id)
+    if areas:
+        query = query.filter(InspirationIdea.area.in_(areas))
+    if favorites_only:
+        query = query.filter(InspirationIdea.is_favorite.is_(True))
+    if decided_only:
+        query = query.filter(InspirationIdea.is_decided.is_(True))
+    ideas = query.order_by(InspirationIdea.created_at.desc(), InspirationIdea.id.desc()).all()
+    has_any = bool(ideas) or InspirationIdea.query.filter_by(wedding_id=wedding_id).first() is not None
+
+    allow_external_images()
+    return render_template(
+        'inspiration/view.html', wedding=wedding, ideas=ideas, has_any=has_any,
+        areas=INSPIRATION_AREAS, selected_areas=areas,
+        favorites_only=favorites_only, decided_only=decided_only,
+    )
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration/add', methods=['GET', 'POST'])
+@login_required
+def inspiration_add(wedding_id):
+    wedding = get_wedding_or_403(wedding_id)
+    if request.method == 'POST':
+        return_to = request.form.get('return_to', '')
+        values, errors = _parse_idea_form(request.form, wedding_id)
+        if errors:
+            return _render_idea_form(wedding, None, values, errors, return_to)
+        idea = InspirationIdea(wedding_id=wedding_id, **values)
+        db.session.add(idea)
+        log_activity(wedding_id, 'created', 'inspiration idea', idea.title)
+        db.session.commit()
+        flash('Idea saved!', 'success')
+        return redirect(_idea_return_url(wedding_id, return_to))
+
+    return_to = request.args.get('return_to', '')
+    area = request.args.get('area')
+    values = {'area': area if area in _INSPIRATION_AREA_KEYS else 'other'}
+    shot_id = request.args.get('shot_id', type=int)
+    if shot_id and 0 < shot_id < 2 ** 63:
+        shot = db.session.get(PhotoShot, shot_id)
+        if shot is not None and shot.wedding_id == wedding_id:
+            values['photo_shot_id'] = shot.id
+    return _render_idea_form(wedding, None, values, [], return_to)
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/edit', methods=['GET', 'POST'])
+@login_required
+def inspiration_edit(wedding_id, idea_id):
+    wedding = get_wedding_or_403(wedding_id)
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    if request.method == 'POST':
+        return_to = request.form.get('return_to', '')
+        values, errors = _parse_idea_form(request.form, wedding_id)
+        if errors:
+            return _render_idea_form(wedding, idea, values, errors, return_to)
+        for field, value in values.items():
+            setattr(idea, field, value)
+        log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
+        db.session.commit()
+        flash('Idea updated!', 'success')
+        return redirect(_idea_return_url(wedding_id, return_to))
+
+    values = {
+        field: getattr(idea, field)
+        for field in ('title', 'link_url', 'image_url', 'notes', 'area', 'is_favorite',
+                      'is_decided', 'vendor_id', 'task_id', 'photo_shot_id')
+    }
+    return _render_idea_form(wedding, idea, values, [], request.args.get('return_to', ''))
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/delete', methods=['POST'])
+@login_required
+def inspiration_delete(wedding_id, idea_id):
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    log_activity(wedding_id, 'deleted', 'inspiration idea', idea.title)
+    db.session.delete(idea)
+    db.session.commit()
+    flash('Idea removed.', 'success')
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/favorite', methods=['POST'])
+@login_required
+def inspiration_toggle_favorite(wedding_id, idea_id):
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    idea.is_favorite = not idea.is_favorite
+    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
+    db.session.commit()
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
+
+
+@app.route('/wedding/<int:wedding_id>/inspiration/<int:idea_id>/decided', methods=['POST'])
+@login_required
+def inspiration_toggle_decided(wedding_id, idea_id):
+    idea = get_entity_or_404(InspirationIdea, idea_id, wedding_id)
+    idea.is_decided = not idea.is_decided
+    log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
+    db.session.commit()
+    return redirect(_idea_return_url(wedding_id, request.form.get('return_to', '')))
 
 # ============================================
 # MUSIC & PLAYLIST ROUTES

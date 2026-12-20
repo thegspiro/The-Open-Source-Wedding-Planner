@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{% if idea %}Edit Idea{% else %}Add Idea{% endif %} - {{ wedding.couple_names }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{% if idea %}Edit Idea: {{ idea.title }}{% else %}Add an Idea{% endif %}</h1>
+</div>
+
+<div class="form-container">
+    {% if errors %}
+    <div class="alert alert-error" role="alert">
+        <ul>
+            {% for error in errors %}
+            <li>{{ error }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{% if idea %}{{ url_for('inspiration_edit', wedding_id=wedding.id, idea_id=idea.id) }}{% else %}{{ url_for('inspiration_add', wedding_id=wedding.id) }}{% endif %}">
+        <input type="hidden" id="return_to" name="return_to" value="{{ return_to }}">
+
+        <div class="module-section">
+            <h2>The Idea</h2>
+
+            <div class="form-group">
+                <label for="title">Title *</label>
+                <input type="text" id="title" name="title" maxlength="200" value="{{ values.get('title') or '' }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="link_url">Link</label>
+                <p class="form-help">The page you found it on, e.g. a Pinterest pin or a blog post.</p>
+                <input type="url" id="link_url" name="link_url" maxlength="2000" placeholder="https://" value="{{ values.get('link_url') or '' }}">
+            </div>
+
+            <div class="form-group">
+                <label for="image_url">Image address</label>
+                <p class="form-help">Right-click a picture and choose 'Copy image address', then paste it here. Must start with https://.</p>
+                <input type="url" id="image_url" name="image_url" maxlength="2000" placeholder="https://" value="{{ values.get('image_url') or '' }}">
+            </div>
+
+            <div class="form-group">
+                <label for="area">Area</label>
+                <select id="area" name="area">
+                    {% for key, label in areas %}
+                    <option value="{{ key }}" {% if values.get('area') == key %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="notes">Notes</label>
+                <textarea id="notes" name="notes" rows="4" maxlength="5000">{{ values.get('notes') or '' }}</textarea>
+            </div>
+
+            <div class="form-group">
+                <label><input type="checkbox" id="is_favorite" name="is_favorite" value="1" {% if values.get('is_favorite') %}checked{% endif %}> Favorite</label>
+            </div>
+
+            <div class="form-group">
+                <label><input type="checkbox" id="is_decided" name="is_decided" value="1" {% if values.get('is_decided') %}checked{% endif %}> Decided &mdash; we're going with this</label>
+            </div>
+        </div>
+
+        <div class="module-section">
+            <h2>Connect It (optional)</h2>
+
+            <div class="form-group">
+                <label for="vendor_id">Vendor</label>
+                <select id="vendor_id" name="vendor_id">
+                    <option value="">None</option>
+                    {% for vendor in vendors %}
+                    <option value="{{ vendor.id }}" {% if values.get('vendor_id')|string == vendor.id|string %}selected{% endif %}>{{ vendor.business_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="task_id">Task</label>
+                <select id="task_id" name="task_id">
+                    <option value="">None</option>
+                    {% for task in tasks %}
+                    <option value="{{ task.id }}" {% if values.get('task_id')|string == task.id|string %}selected{% endif %}>{{ task.title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="photo_shot_id">Photo shot</label>
+                <p class="form-help">Attach this idea to a pose on your shot list so the photographer knows what to get.</p>
+                <select id="photo_shot_id" name="photo_shot_id">
+                    <option value="">None</option>
+                    {% for shot in shots %}
+                    <option value="{{ shot.id }}" {% if values.get('photo_shot_id')|string == shot.id|string %}selected{% endif %}>{{ shot.description }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">{% if idea %}Save Changes{% else %}Save Idea{% endif %}</button>
+            <a href="{{ cancel_url }}" class="btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
