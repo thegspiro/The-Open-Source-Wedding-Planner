@@ -555,6 +555,9 @@ abandon_before_stop() {
 on_signal() {
     if [ "$UPDATING" -eq 1 ] && [ "$ROLLING_BACK" -eq 0 ]; then
         if [ "$PHASE" = before_stop ]; then
+            # The signal may have arrived after a build finished but before
+            # this script recorded it, so the old image must be rebuilt.
+            NEW_IMAGE_BUILT=1
             abandon_before_stop "The update was interrupted."
         fi
         roll_back "The update was interrupted."

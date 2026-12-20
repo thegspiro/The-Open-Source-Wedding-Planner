@@ -869,6 +869,36 @@ class TestInterruption:
         assert deployment.failed_file.read_text().strip() == new
         assert not _ran(deployment.docker_calls(), "compose stop")
 
+    def test_sigterm_during_the_build_keeps_the_record_if_the_old_image_fails(
+            self, deployment, monkeypatch):
+        """The interrupted build may have replaced the image; that must be put right."""
+        before = deployment.head()
+        deployment.push_commit()
+        monkeypatch.setenv("STUB_BUILD_SLEEP", "2")
+        monkeypatch.setenv("STUB_BUILD_FAIL_AFTER", "1")  # the old image will not build
+        proc = subprocess.Popen(
+            ["sh", str(deployment.script)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        deadline = time.time() + 30
+        while not _ran(deployment.docker_calls(), "compose build"):
+            assert time.time() < deadline, "build never started"
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=60)
+
+        assert proc.returncode == 2, out + err
+        assert "PHASE=before_stop" in deployment.state_file.read_text()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
+        monkeypatch.delenv("STUB_BUILD_FAIL_AFTER")
+        monkeypatch.delenv("STUB_BUILD_SLEEP")
+        result = deployment.run()
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert deployment.head() == before
+        assert not deployment.state_file.exists()
+        assert not _ran(deployment.docker_calls(), "compose stop")
+
     def test_next_run_finishes_a_killed_update(self, deployment):
         """kill -9 or power loss leaves the state file; the next run rolls back."""
         old = deployment.head()
