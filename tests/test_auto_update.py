@@ -1363,18 +1363,81 @@ class TestOwnership:
         assert deployment.docker_calls() == ["compose version"]  # nothing built or stopped
         assert REFUSED in deployment.log.read_text()
 
-    def test_data_folders_and_symbolic_links_are_not_checked(self, deployment):
+    def test_what_is_in_the_data_folders_is_not_checked(self, deployment):
         new = deployment.push_commit()
-        (deployment.path / "instance").chmod(0o777)
         deployment.db.chmod(0o666)
-        (deployment.path / "backups").mkdir(mode=0o777)
-        (deployment.path / "backups").chmod(0o777)
+        (deployment.path / "backups").mkdir()
+        (deployment.path / "backups" / "open.db").write_text("x")
+        (deployment.path / "backups" / "open.db").chmod(0o666)
+
+        result = deployment.run()
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    @pytest.mark.parametrize("folder", ["instance", "backups", "logs"])
+    def test_a_data_folder_others_can_write_is_refused(self, deployment, folder):
+        """Root writes into these, so whoever can write one could redirect that."""
+        deployment.push_commit()
+        (deployment.path / folder).mkdir(exist_ok=True)
+        (deployment.path / folder).chmod(0o777)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert f"./{folder}\n" in result.stdout + "\n"
+
+    @pytest.mark.parametrize("spelling", ["./logs/auto-update.log", "{clone}/logs/auto-update.log",
+                                          "logs//auto-update.log"])
+    def test_the_log_folder_is_recognised_however_it_is_spelled(
+            self, deployment, monkeypatch, spelling):
+        new = deployment.push_commit()
+        (deployment.path / "logs").mkdir()
+        (deployment.path / "logs" / "old.log").write_text("x")
+        (deployment.path / "logs" / "old.log").chmod(0o666)
+        monkeypatch.setenv("AUTO_UPDATE_LOG", spelling.format(clone=deployment.path))
+
+        result = deployment.run()
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    def test_a_link_to_a_safe_file_in_the_clone_is_accepted(self, deployment):
+        new = deployment.push_commit()
         os.symlink("app.txt", deployment.path / "link-to-app")
 
         result = deployment.run()
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert deployment.head() == new
+
+    @pytest.mark.parametrize("kind", ["file", "folder", "dangling"])
+    def test_a_link_to_something_others_can_write_is_refused(self, deployment, tmp_path, kind):
+        """Compose reads .env as root, so a linked .env must pass the check too."""
+        before = deployment.head()
+        deployment.push_commit()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        if kind == "file":
+            target = outside / "env"
+            target.write_text("COMPOSE_FILE=/elsewhere/compose.yml\n")
+            target.chmod(0o666)
+        elif kind == "folder":
+            target = outside / "dir"
+            target.mkdir()
+            (target / "inner.yml").write_text("x")
+            (target / "inner.yml").chmod(0o666)
+        else:
+            target = outside / "missing"
+        os.symlink(target, deployment.path / ".env")
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert deployment.head() == before
+        assert deployment.docker_calls() == ["compose version"]  # nothing built or stopped
 
     def test_refusing_during_an_unfinished_update_needs_attention(self, deployment):
         deployment.state_file.write_text("OLD_REV=x\n")

@@ -96,7 +96,7 @@ With Option C, `scripts/auto-update.sh` can update the app every night when GitH
 3. Give the clone's code to `nobody:users`, Unraid's usual owner for `appdata`, and close it to everyone else. From the Unraid terminal:
    ```bash
    cd /mnt/user/appdata/wedding-organizer
-   find . \( -path ./instance -o -path ./backups -o -path ./logs \) -prune -o -exec chown nobody:users {} +
+   find . \( -path ./instance -o -path ./backups -o -path ./logs \) -prune -o -exec chown -h nobody:users {} +
    chmod -R go-w .
    ```
 4. Edit the script and replace its contents with this. It runs the update only if no account other than root and `nobody` can change it:
@@ -104,9 +104,9 @@ With Option C, `scripts/auto-update.sh` can update the app every night when GitH
    #!/bin/bash
    APP=/mnt/user/appdata/wedding-organizer
    OWNER=nobody
-   if [ -n "$(find "$APP" "$APP/scripts" "$APP/scripts/auto-update.sh" -prune \
-           \( \( ! -user root ! -user "$OWNER" \) -o -perm -g+w -o -perm -o+w \) -print)" ] \
-       || [ ! -f "$APP/scripts/auto-update.sh" ]; then
+   if ! unsafe=$(find "$APP" "$APP/scripts" "$APP/scripts/auto-update.sh" -prune \
+           \( \( ! -user root ! -user "$OWNER" \) -o -perm -g+w -o -perm -o+w \) -print) \
+       || [ -n "$unsafe" ] || [ ! -f "$APP/scripts/auto-update.sh" ]; then
        echo "Not running $APP/scripts/auto-update.sh: another account could have changed it. See INSTALL.md." >&2
        exit 1
    fi

@@ -33,9 +33,10 @@
 # Ownership: run as root, Docker Compose runs as root, but when the clone
 # belongs to another account (on Unraid, usually nobody:users) every git
 # command runs as that account, through setpriv(1) or runuser(1). Either way
-# the script refuses to run if the clone's code (everything but the database,
-# backup and log folders) belongs to anyone but root and the clone's owner, or
-# can be written by its group or other users. It cannot check itself: before
+# the script refuses to run if the clone's code (everything but what is in the
+# database, backup and log folders), or what its links point to, belongs to
+# anyone but root and the clone's owner, or can be written by its group or
+# other users. It cannot check itself: before
 # running it as root, check that this file and its folders pass the same test
 # (INSTALL.md shows how).
 #
@@ -160,27 +161,64 @@ set_up_git_user() {
     log INFO "Running git as user ID $CLONE_UID, the owner of $REPO_DIR."
 }
 
-# Refuse to run code that an account other than root and the clone's owner
-# could have changed: a file or folder that belongs to anyone else, or that
-# its group or other users can write. The app's data folders are not code and
-# are skipped. Symbolic links are skipped: their own mode is always rwx.
-check_code_ownership() {
-    set -- . '(' -path ./instance
+# The data folders inside the clone, relative to it, one per line: instance,
+# and the backup and log folders when they are inside the clone, however their
+# settings spell them. A setting that can't be spelled plainly relative to the
+# clone (outside it, or with "..", a newline or a glob character) is left out,
+# so that folder's contents are checked as code.
+data_dirs() {
+    printf '%s\n' instance
     for data_dir in "$BACKUP_DIR" "$(dirname -- "$LOG_FILE")"; do
         case "$data_dir" in
-            /*|.|./|'') ;;
-            *) set -- "$@" -o -path "./${data_dir%/}" ;;
+            "$REPO_DIR"/*) data_dir=${data_dir#"$REPO_DIR"/} ;;
+            /*) continue ;;
         esac
+        while :; do
+            case "$data_dir" in
+                ./*) data_dir=${data_dir#./} ;;
+                */) data_dir=${data_dir%/} ;;
+                *) break ;;
+            esac
+        done
+        case "$data_dir" in
+            ''|.|..|../*|*/..|*/../*|*'*'*|*'?'*|*'['*|*\\*) continue ;;
+            *'
+'*) continue ;;
+        esac
+        printf '%s\n' "$data_dir"
     done
-    set -- "$@" ')' -prune -o '!' -type l '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
-        -o -perm -0020 -o -perm -0002 ')' -print
+}
+
+# Refuse to run code that an account other than root and the clone's owner
+# could have changed: a file or folder that belongs to anyone else, or that
+# its group or other users can write. Root writes into the data folders, so
+# each data folder itself is checked, but not what is in it. A symbolic link's
+# own mode is always rwx, so a link is checked by what it points to (all of
+# it, for a folder); a link that points nowhere is refused.
+check_code_ownership() {
+    dirs=$(data_dirs)
+    set -f
+    old_ifs=$IFS
+    IFS='
+'
+    set -- .
+    for data_dir in $dirs; do
+        set -- "$@" -path "./$data_dir/*" -prune -o
+    done
+    IFS=$old_ifs
+    set +f
+    set -- "$@" '!' -type l '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
+        -o -perm -0020 -o -perm -0002 ')' -print \
+        -o -type l -exec find -L '{}' '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
+        -o -perm -0020 -o -perm -0002 ')' -print ';'
+    # Errors from either find are output too, so they also stop the update.
     if ! unsafe=$(find "$@" 2>&1); then
         log ERROR "Could not check who can change the files in $REPO_DIR. Not updating:"
         printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
         return 1
     fi
     if [ -n "$unsafe" ]; then
-        log ERROR "Some files in $REPO_DIR belong to an account other than root and the clone's owner, or can be written by their group or other users, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u). Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
+        log ERROR "Some files in $REPO_DIR, or files its links point to, belong to an account other than root and the clone's owner, or can be written by their group or other users, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u). Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
         printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
         printf '%s\n' "$unsafe" | head -n 5 >&8
         return 1
