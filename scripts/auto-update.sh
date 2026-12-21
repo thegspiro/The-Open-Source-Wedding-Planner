@@ -30,6 +30,15 @@
 #                                app was started under a project name other
 #                                than the clone's directory name.
 #
+# Ownership: run as root, Docker Compose runs as root, but when the clone
+# belongs to another account (on Unraid, usually nobody:users) every git
+# command runs as that account, through setpriv(1) or runuser(1). Either way
+# the script refuses to run if the clone's code (everything but the database,
+# backup and log folders) belongs to anyone but root and the clone's owner, or
+# can be written by its group or other users. It cannot check itself: before
+# running it as root, check that this file and its folders pass the same test
+# (INSTALL.md shows how).
+#
 # Exit status:
 #   0  already up to date, updated successfully, or skipped because the app
 #      was not running
@@ -97,6 +106,85 @@ log() {
 # Run a command with its output appended to the log, not the terminal.
 run_logged() {
     "$@" >>"$LOG_FILE" 2>&1
+}
+
+# --- ownership ------------------------------------------------------------------
+# Set by set_up_git_user when root updates a clone that another account owns.
+CLONE_UID=''
+CLONE_GID=''
+CLONE_USER=''
+GIT_DROP=''
+
+# Every git command in this script goes through here. Running git as the
+# clone's owner keeps root out of what git fetches and runs (hooks, config),
+# and keeps the files a merge writes owned by that account. HOME points
+# nowhere, so the owner's git does not try to read root's configuration.
+git() {
+    case "$GIT_DROP" in
+        setpriv)
+            setpriv --reuid="$CLONE_UID" --regid="$CLONE_GID" --clear-groups -- \
+                env HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent git "$@" ;;
+        runuser)
+            runuser -u "$CLONE_USER" -- \
+                env HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent git "$@" ;;
+        *) command git "$@" ;;
+    esac
+}
+
+# Who owns the clone, and how root can run git as that account.
+set_up_git_user() {
+    # shellcheck disable=SC2012 # ls -n is the portable way to read a numeric owner
+    CLONE_UID=$(ls -ldn . 2>/dev/null | awk '{ print $3 }')
+    # shellcheck disable=SC2012
+    CLONE_GID=$(ls -ldn . 2>/dev/null | awk '{ print $4 }')
+    if ! is_whole_number "$CLONE_UID" || ! is_whole_number "$CLONE_GID"; then
+        log ERROR "Could not read who owns $REPO_DIR."
+        return 1
+    fi
+    if [ "$(id -u)" -ne 0 ] || [ "$CLONE_UID" -eq 0 ]; then
+        return 0
+    fi
+    if command -v setpriv >/dev/null 2>&1; then
+        GIT_DROP=setpriv
+    elif command -v runuser >/dev/null 2>&1; then
+        CLONE_USER=$(awk -F: -v uid="$CLONE_UID" '$3 == uid { print $1; exit }' /etc/passwd)
+        if [ -z "$CLONE_USER" ]; then
+            log ERROR "$REPO_DIR belongs to user ID $CLONE_UID, which has no account in /etc/passwd, and setpriv is not installed. Not updating."
+            return 1
+        fi
+        GIT_DROP=runuser
+    else
+        log ERROR "$REPO_DIR belongs to user ID $CLONE_UID, not root, but neither setpriv nor runuser is installed to run git as that account. Not updating."
+        return 1
+    fi
+    log INFO "Running git as user ID $CLONE_UID, the owner of $REPO_DIR."
+}
+
+# Refuse to run code that an account other than root and the clone's owner
+# could have changed: a file or folder that belongs to anyone else, or that
+# its group or other users can write. The app's data folders are not code and
+# are skipped. Symbolic links are skipped: their own mode is always rwx.
+check_code_ownership() {
+    set -- . '(' -path ./instance
+    for data_dir in "$BACKUP_DIR" "$(dirname -- "$LOG_FILE")"; do
+        case "$data_dir" in
+            /*|.|./|'') ;;
+            *) set -- "$@" -o -path "./${data_dir%/}" ;;
+        esac
+    done
+    set -- "$@" ')' -prune -o '!' -type l '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
+        -o -perm -0020 -o -perm -0002 ')' -print
+    if ! unsafe=$(find "$@" 2>&1); then
+        log ERROR "Could not check who can change the files in $REPO_DIR. Not updating:"
+        printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
+        return 1
+    fi
+    if [ -n "$unsafe" ]; then
+        log ERROR "Some files in $REPO_DIR belong to an account other than root and the clone's owner, or can be written by their group or other users, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u). Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
+        printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
+        printf '%s\n' "$unsafe" | head -n 5 >&8
+        return 1
+    fi
 }
 
 is_whole_number() {
@@ -580,6 +668,11 @@ on_signal() {
 
 exec 8>&1
 
+# Files this script and git create are never writable by group or others,
+# whatever umask the scheduler starts it with, so they pass
+# check_code_ownership on the next run.
+umask "$(printf '%03o' "$(( $(umask) | 022 ))")"
+
 if ! cd "$REPO_DIR"; then
     printf '%s\n' "auto-update: cannot enter $REPO_DIR" >&2
     exit 1
@@ -617,6 +710,16 @@ for tool in git docker; do
 done
 if ! detect_compose; then
     log ERROR "Neither 'docker compose' nor 'docker-compose' is available."
+    finish 1
+fi
+
+# Before git or Docker runs anything from the clone. A run interrupted mid-
+# update leaves a state file: refusing then leaves the app in that state.
+if ! set_up_git_user || ! check_code_ownership; then
+    if [ -f "$STATE_FILE" ]; then
+        log ERROR "An unfinished update was not rolled back. Fix the above and run this script again."
+        finish 2
+    fi
     finish 1
 fi
 
