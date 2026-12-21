@@ -10,6 +10,16 @@ name: Publish image
 # It runs only after the CI workflow has passed for a push to main, and builds
 # exactly the commit CI tested, so an image is never published from code that
 # failed lint, tests, migrations or the container boot check.
+#
+# One-time maintainer step: GHCR creates the package as private on its first
+# push, and a public repository does not make it public. After the first
+# successful run, open the package (Profile > Packages >
+# the-open-source-wedding-planner > Package settings) and set its visibility
+# to Public. Until then, pulls without a login (the Unraid template) fail
+# with "unauthorized". To check, from a machine not logged in to GHCR:
+#
+#   docker logout ghcr.io
+#   docker pull ghcr.io/thegspiro/the-open-source-wedding-planner:latest
 on:
   workflow_run:
     workflows: [CI]

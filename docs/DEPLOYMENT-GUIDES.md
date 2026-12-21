@@ -21,6 +21,7 @@ Step-by-step guides for running Wedding Organizer on popular self-hosting platfo
 
 Unraid supports Docker containers natively through its web UI.
 
+> **Maintainers:** the Unraid template pulls `ghcr.io/thegspiro/the-open-source-wedding-planner` without logging in, so the GHCR package must be **public**. GitHub creates it as private on the first publish. Make it public once, as the comment at the top of `.github/workflows/publish-image.yml` describes, then check with `docker logout ghcr.io && docker pull ghcr.io/thegspiro/the-open-source-wedding-planner:latest`. If the package is still private, installs fail with `unauthorized`.
 
 ### Option A: Community Applications (Recommended)
 
