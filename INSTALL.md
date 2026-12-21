@@ -312,11 +312,11 @@ The clone does not have to belong to root. Run the script as root, and give the 
 - **Docker still runs as root.** Building and starting the app needs it, and Docker Compose reads `docker-compose.yml` and the `Dockerfile` from the clone. So **the clone's owner can effectively run commands as root**: only use an owner you trust as much as root, and keep everyone else from writing the clone.
 - **The script refuses to run code anyone else could have changed.** Before git or Docker runs anything, it checks every file and folder in the clone, except what is inside the data folders (`instance/`, the backup folder and the log folder). Root writes into the data folders, so the folders themselves are checked. A symbolic link is checked by what it points to, wherever that is, so a linked `.env` must pass too; a link that points nowhere is refused. Each must belong to root or the clone's owner, and must not be writable by its group or other users. Otherwise it logs the first few offending paths and does not update (exit `1`, or `2` if an interrupted update is waiting to be rolled back). Files the script creates are never group- or world-writable, whatever umask the scheduler gives it.
 
-To give the clone to `nobody:users` and close it to everyone else, as root (what is in the data folders keeps its owner, and `chown -h` changes links themselves, not what they point to):
+To give the clone to `nobody:users` and close it to everyone else, as root. The data folders themselves get the new owner too, because the script checks them, but what is inside them keeps its owner. `chown -h` changes links themselves, not what they point to:
 
 ```bash
 cd /path/to/wedding-organizer
-find . \( -path ./instance -o -path ./backups -o -path ./logs \) -prune -o -exec chown -h nobody:users {} +
+find . \( -path './instance/*' -o -path './backups/*' -o -path './logs/*' \) -prune -o -exec chown -h nobody:users {} +
 chmod -R go-w .
 ```
 

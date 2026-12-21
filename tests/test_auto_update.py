@@ -1279,11 +1279,14 @@ def _nobody():
 
 
 def _chown_code(deploy, uid, gid):
-    """Give the clone's code to an account, as INSTALL.md says; data stays root's."""
+    """Give the clone to an account as INSTALL.md says: the data folders too, not what is in them."""
+    data = (deploy / "instance", deploy / "backups", deploy / "logs")
     for dirpath, dirnames, filenames in os.walk(deploy):
         here = Path(dirpath)
-        dirnames[:] = [d for d in dirnames if here / d not in (
-            deploy / "instance", deploy / "backups", deploy / "logs")]
+        for name in dirnames:
+            if here / name in data:
+                os.chown(here / name, uid, gid)
+        dirnames[:] = [d for d in dirnames if here / d not in data]
         os.chown(here, uid, gid)
         for name in filenames:
             os.chown(here / name, uid, gid, follow_symlinks=False)
@@ -1387,6 +1390,27 @@ class TestOwnership:
         assert result.returncode == 1
         assert REFUSED in result.stdout
         assert f"./{folder}\n" in result.stdout + "\n"
+
+    @NEEDS_ROOT
+    def test_a_data_folder_owned_by_another_account_is_refused_until_the_documented_chown(
+            self, deployment):
+        """INSTALL.md's permission fix can leave instance/ owned by UID 1000."""
+        new = deployment.push_commit()
+        os.chown(deployment.path / "instance", 1000, 1000)
+        os.chown(deployment.db, 1000, 1000)
+
+        refused = deployment.run()
+        assert refused.returncode == 1
+        assert "./instance\n" in refused.stdout + "\n"
+
+        subprocess.run(
+            ["sh", "-c", "find . \\( -path './instance/*' -o -path './backups/*' -o -path './logs/*' \\) "
+             "-prune -o -exec chown -h root:root {} + && chmod -R go-w ."],
+            cwd=deployment.path, check=True)
+        assert deployment.db.stat().st_uid == 1000  # what is inside keeps its owner
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
 
     @pytest.mark.parametrize("spelling", ["./logs/auto-update.log", "{clone}/logs/auto-update.log",
                                           "logs//auto-update.log"])
