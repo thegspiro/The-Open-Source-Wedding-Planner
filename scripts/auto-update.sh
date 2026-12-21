@@ -36,7 +36,7 @@
 # the script refuses to run if the clone's code (everything but what is in the
 # database, backup and log folders), or what its links point to, belongs to
 # anyone but root and the clone's owner, or can be written by its group or
-# other users. It cannot check itself: before
+# other users, or if a data folder holds a symbolic link. It cannot check itself: before
 # running it as root, check that this file and its folders pass the same test
 # (INSTALL.md shows how).
 #
@@ -98,10 +98,15 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 # startup. A signal trap runs inside whatever command was executing, including
 # run_logged's redirection into the log, so plain stdout would send a
 # rollback's messages only to the log file.
+# Until check_code_ownership passes, messages are not written to the log
+# file: its folder is part of what is being checked.
+LOG_TO_FILE=0
 log() {
     line="$(date '+%Y-%m-%d %H:%M:%S') [$1] $2"
     printf '%s\n' "$line" >&8
-    printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null
+    if [ "$LOG_TO_FILE" = 1 ]; then
+        printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null
+    fi
 }
 
 # Run a command with its output appended to the log, not the terminal.
@@ -158,7 +163,6 @@ set_up_git_user() {
         log ERROR "$REPO_DIR belongs to user ID $CLONE_UID, not root, but neither setpriv nor runuser is installed to run git as that account. Not updating."
         return 1
     fi
-    log INFO "Running git as user ID $CLONE_UID, the owner of $REPO_DIR."
 }
 
 # The data folders inside the clone, relative to it, one per line: instance,
@@ -192,9 +196,11 @@ data_dirs() {
 # Refuse to run code that an account other than root and the clone's owner
 # could have changed: a file or folder that belongs to anyone else, or that
 # its group or other users can write. Root writes into the data folders, so
-# each data folder itself is checked, but not what is in it. A symbolic link's
-# own mode is always rwx, so a link is checked by what it points to (all of
-# it, for a folder); a link that points nowhere is refused.
+# each data folder itself is checked, and a symbolic link inside one is
+# refused (it could redirect those writes), but nothing else in them is. A
+# link's own mode is always rwx, so a link elsewhere is checked by what it
+# points to (all of it, for a folder); a link that points nowhere is refused.
+# This runs before the script writes anything in the clone.
 check_code_ownership() {
     dirs=$(data_dirs)
     set -f
@@ -203,7 +209,8 @@ check_code_ownership() {
 '
     set -- .
     for data_dir in $dirs; do
-        set -- "$@" -path "./$data_dir/*" -prune -o
+        # -name '*' is always true: everything else in a data folder passes.
+        set -- "$@" -path "./$data_dir/*" '(' -type l -print -o -name '*' ')' -o
     done
     IFS=$old_ifs
     set +f
@@ -214,12 +221,11 @@ check_code_ownership() {
     # Errors from either find are output too, so they also stop the update.
     if ! unsafe=$(find "$@" 2>&1); then
         log ERROR "Could not check who can change the files in $REPO_DIR. Not updating:"
-        printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
+        printf '%s\n' "$unsafe" | head -n 5 >&8
         return 1
     fi
     if [ -n "$unsafe" ]; then
-        log ERROR "Some files in $REPO_DIR, or files its links point to, belong to an account other than root and the clone's owner, or can be written by their group or other users, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u). Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
-        printf '%s\n' "$unsafe" | head -n 5 >>"$LOG_FILE" 2>/dev/null
+        log ERROR "Some files in $REPO_DIR, or files its links point to, belong to an account other than root and the clone's owner, can be written by their group or other users, or are links inside a data folder, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u) or to redirect what it writes. Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
         printf '%s\n' "$unsafe" | head -n 5 >&8
         return 1
     fi
@@ -716,6 +722,19 @@ if ! cd "$REPO_DIR"; then
     exit 1
 fi
 
+# Before the script writes anything in the clone (log, lock, state) and before
+# git or Docker runs anything from it. A refusal is only printed, not logged
+# to the file. A run interrupted mid-update leaves a state file: refusing then
+# leaves the app in that state.
+if ! set_up_git_user || ! check_code_ownership; then
+    if [ -f "$STATE_FILE" ]; then
+        log ERROR "An unfinished update was not rolled back. Fix the above and run this script again."
+        exit 2
+    fi
+    exit 1
+fi
+LOG_TO_FILE=1
+
 mkdir -p "$(dirname -- "$LOG_FILE")" 2>/dev/null
 if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE")" -gt "$LOG_MAX_BYTES" ]; then
     mv -f "$LOG_FILE" "$LOG_FILE.1"
@@ -751,14 +770,8 @@ if ! detect_compose; then
     finish 1
 fi
 
-# Before git or Docker runs anything from the clone. A run interrupted mid-
-# update leaves a state file: refusing then leaves the app in that state.
-if ! set_up_git_user || ! check_code_ownership; then
-    if [ -f "$STATE_FILE" ]; then
-        log ERROR "An unfinished update was not rolled back. Fix the above and run this script again."
-        finish 2
-    fi
-    finish 1
+if [ -n "$GIT_DROP" ]; then
+    log INFO "Running git as user ID $CLONE_UID, the owner of $REPO_DIR."
 fi
 
 if ! git rev-parse --git-dir >/dev/null 2>&1; then

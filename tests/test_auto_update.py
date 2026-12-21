@@ -1345,7 +1345,7 @@ class TestOwnership:
         assert REFUSED in result.stdout
         assert "./app.txt" in result.stdout
         assert deployment.head() == before
-        assert deployment.docker_calls() == ["compose version"]  # nothing built or stopped
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
 
     @pytest.mark.parametrize("target, mode", [
         ("scripts/baseline_migrations.py", 0o664),
@@ -1363,8 +1363,9 @@ class TestOwnership:
         assert result.returncode == 1
         assert REFUSED in result.stdout
         assert deployment.head() == before
-        assert deployment.docker_calls() == ["compose version"]  # nothing built or stopped
-        assert REFUSED in deployment.log.read_text()
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
+        # The refusal is printed, not written into the clone it does not trust.
+        assert not deployment.log.exists() or REFUSED not in deployment.log.read_text()
 
     def test_what_is_in_the_data_folders_is_not_checked(self, deployment):
         new = deployment.push_commit()
@@ -1461,7 +1462,37 @@ class TestOwnership:
         assert result.returncode == 1
         assert REFUSED in result.stdout
         assert deployment.head() == before
-        assert deployment.docker_calls() == ["compose version"]  # nothing built or stopped
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
+
+    @pytest.mark.parametrize("folder, name", [
+        ("backups", "wedding_organizer-{rev}.db"),
+        ("logs", "auto-update.log"),
+        ("instance", "elsewhere.db"),
+        ("backups", "nested/deeper/link"),
+    ])
+    def test_a_link_inside_a_data_folder_is_refused(self, deployment, tmp_path, folder, name):
+        """Root writes into the data folders, so a link there could redirect a write."""
+        before = deployment.head()
+        deployment.push_commit()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        target = outside / "precious"
+        target.write_text("keep me\n")
+        link = deployment.path / folder / name.format(rev=before[:12])
+        link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert f"./{folder}/{name.format(rev=before[:12])}" in result.stdout
+        assert target.read_text() == "keep me\n"
+        assert deployment.head() == before
+        assert deployment.docker_calls() == []
+        # Nothing was written into the clone: no lock, state or rotated log.
+        assert not deployment.state_file.exists()
+        assert not (deployment.path / "logs" / "auto-update.log.1").exists()
 
     def test_refusing_during_an_unfinished_update_needs_attention(self, deployment):
         deployment.state_file.write_text("OLD_REV=x\n")
