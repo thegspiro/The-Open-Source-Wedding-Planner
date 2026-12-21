@@ -87,6 +87,33 @@ If you have the **Docker Compose Manager** plugin installed:
    docker-compose up -d
    ```
 
+### Automatic Nightly Updates on Unraid
+
+With Option C, `scripts/auto-update.sh` can update the app every night when GitHub's `main` branch has new commits. It backs up the database, migrates it and rolls back on failure; see [Automatic Nightly Updates](../INSTALL.md#automatic-nightly-updates-docker-compose) for details.
+
+1. Install the **User Scripts** plugin from Community Applications
+2. Go to **Settings** → **User Scripts** → **Add New Script** and name it `wedding-organizer-update`
+3. Edit the script and replace its contents with:
+   ```bash
+   #!/bin/bash
+   /mnt/user/appdata/wedding-organizer/scripts/auto-update.sh
+   ```
+4. Set the schedule to **Custom** and enter `0 3 * * *` (3 am every day, in the time zone set under **Settings** → **Date and Time**)
+5. Click **Apply**
+
+If you started the stack from the **Compose Manager** plugin's UI rather than with `docker-compose up -d` in the clone, add `export COMPOSE_PROJECT_NAME=<your stack's project name>` above the update line, so the script finds the running container.
+
+Click **Run Script** once to check it works; it should log `Already up to date`. Results are written to `/mnt/user/appdata/wedding-organizer/logs/auto-update.log`, and pre-update database backups go to `/mnt/user/appdata/wedding-organizer/backups/`.
+
+User Scripts runs as `root`, so the script runs code from the clone as `root`. Keep the clone owned by `root` and not writable by other users. If you cloned it from the Unraid terminal in step 4 of Option C, it already is, because the terminal logs in as `root`. If the log reports `dubious ownership`, fix the ownership once from the Unraid terminal rather than telling git to trust the directory:
+
+```bash
+chown -R root:root /mnt/user/appdata/wedding-organizer
+chmod -R go-w /mnt/user/appdata/wedding-organizer
+```
+
+If an update fails, the previous version is restored and that commit is not tried again until newer commits arrive; delete `/mnt/user/appdata/wedding-organizer/.auto-update.failed` to retry it sooner. If the array is stopped or the server reboots during an update, the next run rolls back to the previous version first. See [Automatic Nightly Updates](../INSTALL.md#automatic-nightly-updates-docker-compose) for both.
+
 ### Accessing on Unraid
 
 - **Local:** `http://YOUR_UNRAID_IP:4345`
