@@ -125,9 +125,30 @@ def test_attach_does_not_move_idea_already_on_another_shot(app, populated_client
     resp = client.post(f"/wedding/{wid}/photos/{shot_b}/references/attach",
                        data={"idea_id": str(idea_id)}, follow_redirects=True)
     assert resp.status_code == 200
-    assert ("That idea is already attached to a shot or isn't a photography idea."
-            in unescape(resp.get_data(as_text=True)))
+    body = unescape(resp.get_data(as_text=True))
+    assert '<div class="alert alert-error"' in body
+    assert ("That idea is already attached to another shot. "
+            "Detach it there first to move it here.") in body
     assert _idea(app, idea_id) == shot_a
+    assert _log_count(app, wid) == logs
+
+
+def test_reattaching_to_the_same_shot_is_not_an_error(app, populated_client):
+    # A stale tab re-submits an attach that already happened: nothing to refuse.
+    client, populated = populated_client
+    wid, shot_id = populated["wedding_id"], populated["shot_id"]
+    idea_id = _make_idea(app, wid, title="Already here idea")
+    client.post(f"/wedding/{wid}/photos/{shot_id}/references/attach",
+                data={"idea_id": str(idea_id)})
+    logs = _log_count(app, wid)
+
+    resp = client.post(f"/wedding/{wid}/photos/{shot_id}/references/attach",
+                       data={"idea_id": str(idea_id)}, follow_redirects=True)
+    body = unescape(resp.get_data(as_text=True))
+    assert '<div class="alert alert-info"' in body
+    assert "That idea is already attached to this shot." in body
+    assert "alert-error" not in body
+    assert _idea(app, idea_id) == shot_id
     assert _log_count(app, wid) == logs
 
 
@@ -138,7 +159,8 @@ def test_attach_rejects_non_photography_idea(app, populated_client):
     logs = _log_count(app, wid)
     resp = client.post(f"/wedding/{wid}/photos/{shot_id}/references/attach",
                        data={"idea_id": str(flowers)}, follow_redirects=True)
-    assert "already attached to a shot or isn&#39;t a photography idea" in resp.get_data(as_text=True)
+    assert ("Only Photography ideas can be attached to a photo shot."
+            in unescape(resp.get_data(as_text=True)))
     assert _idea(app, flowers) is None
     assert _log_count(app, wid) == logs
 

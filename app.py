@@ -3184,7 +3184,15 @@ def photos_attach_reference(wedding_id, shot_id):
         id=idea_id, wedding_id=wedding_id, area='photography', photo_shot_id=None,
     ).update({'photo_shot_id': shot.id}, synchronize_session=False)
     if not attached:
-        flash("That idea is already attached to a shot or isn't a photography idea.", 'error')
+        # Nothing changed; read the idea's current state to say why.
+        db.session.refresh(idea)
+        if idea.photo_shot_id == shot.id:
+            flash('That idea is already attached to this shot.', 'info')
+        elif idea.area != 'photography':
+            flash('Only Photography ideas can be attached to a photo shot.', 'error')
+        else:
+            flash('That idea is already attached to another shot. '
+                  'Detach it there first to move it here.', 'error')
         return redirect(url_for('photos_view', wedding_id=wedding_id))
     log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
