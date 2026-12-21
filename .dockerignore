@@ -4,6 +4,16 @@ __pycache__
 *.pyc
 instance/
 *.db
+# Databases and their SQLite side files anywhere in the tree, and the
+# folders where backups and update logs are written: none of it belongs in
+# the image. ("*.db" alone matches only the top level.)
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+backups/
+logs/
+.auto-update*
 .env
 .venv
 venv

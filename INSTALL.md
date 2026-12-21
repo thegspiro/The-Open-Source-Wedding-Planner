@@ -257,6 +257,60 @@ SKIP_DB_CREATE_ALL=1 SKIP_REMINDER_THREAD=1 flask db upgrade
 
 If it reports **"No revision could be proven safe"**, it has changed nothing. Don't run `flask db upgrade`. Go back to the version you were running (`git checkout ORIG_HEAD`, then `docker-compose up -d --build`) and open an issue with its output. This happens with databases first created before August 2026 and updated since.
 
+### Automatic Nightly Updates (Docker Compose)
+
+For a Docker Compose deployment from a git clone, `scripts/auto-update.sh` can do the update above for you on a schedule. Each run:
+
+1. Checks GitHub for new commits on `main`, and exits if there are none.
+2. Pulls the new code and builds the new image while the current version keeps running.
+3. Stops the app, has SQLite roll back anything a crash left unfinished (a hot `-journal`), and copies the database to `backups/wedding_organizer_pre_update_<timestamp>.db` (readable only by the user running the script).
+4. Runs `scripts/baseline_migrations.py`, then `flask db upgrade`, before the new version starts.
+5. Starts the new version and waits for its health check to pass.
+
+The script finds the database the same way the app does: it reads `DATABASE_URL` from the running container (default `sqlite:///wedding_organizer.db`, in `/app/instance`) and maps that path to the host through the container's volume mounts. It refuses to update if the database is not SQLite, is not on a mounted volume, or cannot be found.
+
+If any step fails, or the new version does not become healthy, the script puts back the previous code and the backed-up database and restarts the previous version. The database as it was after the failed attempt is kept as `backups/wedding_organizer_failed_update_<timestamp>.db`. The database is only restored once the app is confirmed stopped; if it cannot be stopped, nothing is restored and the run exits with status `2`.
+
+To run it every night at 3 am with cron:
+
+```bash
+chmod +x scripts/auto-update.sh
+crontab -e
+# add:
+0 3 * * * /path/to/wedding-organizer/scripts/auto-update.sh
+```
+
+On Unraid, use the User Scripts plugin instead (see [Unraid](docs/DEPLOYMENT-GUIDES.md#automatic-nightly-updates-on-unraid)). Cron uses the server's time zone.
+
+Every run is logged to `logs/auto-update.log`. The script **skips** the update and logs why if:
+
+- tracked files in the clone have local changes (so they are not overwritten),
+- the clone is not on `main`, or has commits that are not on GitHub's `main`,
+- the app is not running, or its database cannot be located as described above,
+- the user running the script cannot write the database file or its folder, so a rollback could not restore it (the container runs as root, so these may belong to root; run the script as root or as their owner),
+- the new version would open a different database than the running app (for example `DATABASE_URL` in `.env` was changed but the app not yet restarted; restart it first),
+- a previous run is still in progress,
+- or updating to the same commit already failed once (see below).
+
+Exit status `0` means up to date, updated, or skipped because the app was stopped. `1` means the update was refused or rolled back, and the previous version is running. `2` means the rollback itself failed, or the script found something it could not safely resolve, and the app needs attention.
+
+**Failed updates are not retried.** After a rollback the script writes the failed commit to `.auto-update.failed` in the clone, and later runs skip that commit until newer commits arrive on `main`. To retry the same commit sooner, delete `.auto-update.failed`.
+
+**Interrupted runs are recovered.** While an update is in progress the script records the previous commit and the backup in `.auto-update.state`. If the run is stopped (for example the server reboots), the next run finds that file and rolls back to the previous version and backup before doing anything else. If the file is damaged, or the checkout has changed since (another branch, local edits or another commit), the script stops with status `2` and leaves everything as it is; check the app and database by hand, then delete the file. A rollback restores the database only once, so if a run has to retry restarting the previous version, changes saved in between are kept. Before restoring, a rollback also removes any migration container that a killed run left running (`docker compose stop` does not stop these one-off containers; the script labels them `org.wedding-organizer.auto-update`). If an update fails or is interrupted before the app was stopped, the old version keeps serving, and recovery only puts the previous code and image back around it, without stopping it; if that fails (for example the disk is full), the script exits `2` and keeps `.auto-update.state` for the next run. Before restoring the backup over a failed update's database, the script must keep a verified copy of that database (`wedding_organizer_failed_update_<timestamp>.db`); if it cannot, it exits `2` and leaves the database as it is.
+
+If the log says no running container was found while the app is running, it was started under a different Compose project name than the clone's directory name. Set `COMPOSE_PROJECT_NAME` to that name for the script (run `docker ps --format '{{.Label "com.docker.compose.project"}}' --filter name=wedding-organizer` to see it).
+
+Optional settings, as environment variables: `AUTO_UPDATE_BACKUP_DIR`, `AUTO_UPDATE_LOG`, `AUTO_UPDATE_HEALTH_TIMEOUT` (seconds, default `180`), `AUTO_UPDATE_HEALTH_INTERVAL` (seconds, default `5`) and `AUTO_UPDATE_LOCK`. The script prevents overlapping runs with `flock` where it is installed, and otherwise with a lock directory, `.auto-update.lock.d`. Set `AUTO_UPDATE_LOCK=mkdir` to always use the lock directory.
+
+> **Note:** Tracking `main` means every merged change is deployed by the next morning. Changes made through the app in the minute or two around 3 am may be lost if an update is rolled back. They remain in the `failed_update` copy.
+
+The script runs code from the clone as the user that schedules it (often `root`), so the clone should be owned by that user and not writable by anyone else. If the log reports `dubious ownership`, git has found that the clone belongs to a different user. Fix the ownership rather than telling git to trust the directory, for example as root:
+
+```bash
+chown -R root:root /path/to/wedding-organizer
+chmod -R go-w /path/to/wedding-organizer
+```
+
 ---
 
 ## Platform-Specific Guides

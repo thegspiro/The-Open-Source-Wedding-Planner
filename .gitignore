@@ -26,6 +26,14 @@ venv/
 # Backups
 backups/
 
+# scripts/auto-update.sh run log, lock and run state
+logs/
+.auto-update.lock
+.auto-update.lock.d/
+.auto-update.lock.d.reclaim/
+.auto-update.state
+.auto-update.failed
+
 # IDE
 .vscode/
 .idea/
