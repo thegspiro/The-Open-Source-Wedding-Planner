@@ -450,7 +450,7 @@ An idea needs a link or an image address. Clearing both on an existing idea show
 Pages for Photography, Flowers, Attire, Hair & Makeup, Ceremony, Reception, Invitations, Signage, Favors, Branding and Honeymoon have a **Saved inspiration** section (the Colors & Style area appears on the Branding page). It shows up to 6 ideas for that page's areas, favorites first, and a "See all" link to the board when there are more.
 
 ### Photo shot list
-On the photo shot list, attach a photography idea to a pose as a reference, or detach it again. An idea sits on one shot at a time: attaching one that is already on another shot (for example from a second browser tab) is refused. Only Photography ideas can be on a shot: to move an attached idea to another area, set its Photo shot to None in the same edit. Detaching leaves the idea on the board.
+On the photo shot list, attach a photography idea to a pose as a reference, or detach it again. An idea sits on one shot at a time: attaching one that is already on another shot (for example from a second browser tab) is refused, and the message says to detach it there first; re-attaching it to the shot it is already on just says so. Only Photography ideas can be on a shot: to move an attached idea to another area, set its Photo shot to None in the same edit. Detaching leaves the idea on the board.
 
 ### Link rules
 - Only `http` and `https` addresses are accepted, with a host name, up to 2000 characters.

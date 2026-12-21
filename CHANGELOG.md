@@ -20,13 +20,13 @@ All notable changes to the Wedding Organizer are documented in this file.
 
 ### Fixed
 - Wedding JSON import no longer fails with a server error when a row is missing a required field (for example a task without `due_date`): that row is skipped and counted in the import message, and the rest of the file imports. If the database rejects the import, nothing from the file is kept and a plain error is shown
+- **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
+- **Photo shot list**: shots with no category, or a category outside the five standard ones (a JSON import can store either), were missing from the shot list page and the printed or PDF shot list, though they still appeared in the CSV export. They now appear under an "Other" heading after the standard categories, with their reference links. No schema change.
+- Wedding JSON import no longer fails with a server error when the file has the wrong shape: a file that isn't a JSON object is refused as not a valid export, a section that isn't a list (for example `"guests": 5`) or a vendor communication log that isn't a list is skipped and named in the import message, and log entries that aren't objects are skipped and counted
+- **Photo shot list**: re-attaching an idea to the shot it is already on (for example from a stale browser tab) now says so as information instead of showing an error; attaching an idea that is on another shot, or that isn't a Photography idea, explains which
 
 ### Upgrade notes
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
-
-### Fixed
-- **Tasks**: removing a ceremony element with its tasks, or clearing milestones, now also clears any other task's "depends on" link to the deleted tasks. Previously the bulk delete left the stale id behind, and the Tasks page could follow it to a task SQLite later created with the same id, possibly in another wedding. The Tasks page now shows "Depends on" only for a task in the same wedding. No form sets dependencies yet, so this closes the gap before one does. No schema change.
-- **Photo shot list**: shots with no category, or a category outside the five standard ones (a JSON import can store either), were missing from the shot list page and the printed or PDF shot list, though they still appeared in the CSV export. They now appear under an "Other" heading after the standard categories, with their reference links. No schema change.
 
 ---
 
