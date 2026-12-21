@@ -3241,7 +3241,15 @@ def photos_attach_reference(wedding_id, shot_id):
         id=idea_id, wedding_id=wedding_id, area='photography', photo_shot_id=None,
     ).update({'photo_shot_id': shot.id}, synchronize_session=False)
     if not attached:
-        flash("That idea is already attached to a shot or isn't a photography idea.", 'error')
+        # Nothing changed; read the idea's current state to say why.
+        db.session.refresh(idea)
+        if idea.photo_shot_id == shot.id:
+            flash('That idea is already attached to this shot.', 'info')
+        elif idea.area != 'photography':
+            flash('Only Photography ideas can be attached to a photo shot.', 'error')
+        else:
+            flash('That idea is already attached to another shot. '
+                  'Detach it there first to move it here.', 'error')
         return redirect(url_for('photos_view', wedding_id=wedding_id))
     log_activity(wedding_id, 'updated', 'inspiration idea', idea.title)
     db.session.commit()
@@ -7240,7 +7248,7 @@ def import_wedding_json(wedding_id):
         flash(f'Invalid JSON file: {str(e)}', 'error')
         return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
 
-    if 'export_version' not in data:
+    if not isinstance(data, dict) or 'export_version' not in data:
         flash('This does not appear to be a valid Wedding Organizer export file.', 'error')
         return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
 
@@ -7300,6 +7308,18 @@ def import_wedding_json(wedding_id):
     counts = {}
     rows_skipped = {}
     ideas_skipped = 0
+    # Sections that are present but not a list of rows (a number, a string,
+    # an object) are skipped whole and named in the flash message.
+    bad_sections = []
+
+    def _section(key, label=None):
+        items = data.get(key)
+        if items is None or items == []:
+            return []
+        if not isinstance(items, list):
+            bad_sections.append(label or key.replace('_', ' '))
+            return []
+        return items
     try:
         # Old id -> new id, so imported ideas can point at the imported rows.
         id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}
@@ -7359,7 +7379,7 @@ def import_wedding_json(wedding_id):
         }
 
         for key, (model_cls, field_map) in model_map.items():
-            items = data.get(key, [])
+            items = _section(key)
             if not items:
                 continue
             count = 0
@@ -7388,7 +7408,7 @@ def import_wedding_json(wedding_id):
             counts[key] = count
 
         # Import vendors with nested communication log
-        vendor_items = data.get('vendors', [])
+        vendor_items = _section('vendors')
         if vendor_items:
             v_count = 0
             vendor_required = _required_columns(Vendor)
@@ -7420,7 +7440,15 @@ def import_wedding_json(wedding_id):
                 old_id = v_data.get('id')
                 if isinstance(old_id, int) and not isinstance(old_id, bool):
                     id_maps['vendors'][old_id] = vendor.id
-                for note_data in v_data.get('communication_log', []):
+                log = v_data.get('communication_log')
+                if log is not None and not isinstance(log, list):
+                    if 'vendor communication log' not in bad_sections:
+                        bad_sections.append('vendor communication log')
+                    log = []
+                for note_data in log or []:
+                    if not isinstance(note_data, dict):
+                        rows_skipped['vendor_notes'] = rows_skipped.get('vendor_notes', 0) + 1
+                        continue
                     note = VendorNote(vendor_id=vendor.id)
                     for f in ['note_type', 'subject', 'content']:
                         val = note_data.get(f)
@@ -7433,8 +7461,8 @@ def import_wedding_json(wedding_id):
 
         # Inspiration ideas: URLs are validated, never sanitize_string'd (it
         # truncates). Links to tasks/shots/vendors follow id_maps or are cleared.
-        idea_items = data.get('inspiration_ideas') or []
-        if isinstance(idea_items, list) and idea_items:
+        idea_items = _section('inspiration_ideas')
+        if idea_items:
             idea_count = 0
             for idea_data in idea_items:
                 if not isinstance(idea_data, dict):
@@ -7497,10 +7525,13 @@ def import_wedding_json(wedding_id):
         skipped_note = f' {ideas_skipped} {noun} could not be imported.'
     rows_total = sum(rows_skipped.values())
     if rows_total:
-        noun = 'row' if rows_total == 1 else 'rows'
+        noun, verb = ('row', 'it was') if rows_total == 1 else ('rows', 'they were')
         sections = ', '.join(k.replace('_', ' ') for k in rows_skipped)
-        skipped_note += (f' {rows_total} {noun} could not be imported because required '
-                         f'fields were missing ({sections}).')
+        skipped_note += (f' {rows_total} {noun} could not be imported because {verb} '
+                         f'incomplete or not in the expected format ({sections}).')
+    if bad_sections:
+        skipped_note += (' These sections were not in the expected format and were '
+                         f'skipped: {", ".join(bad_sections)}.')
     if summary_parts:
         flash(f'Successfully imported: {", ".join(summary_parts)}.{skipped_note}', 'success')
     else:
