@@ -483,13 +483,49 @@ def allow_external_images():
     g.allow_external_images = True
 
 
+# Models that reach their wedding through a parent row instead of their own
+# wedding_id column: model -> (foreign key attribute, parent model).
+_PARENT_LINKS = {
+    CeremonyTimelineItem: ('ceremony_id', Ceremony),
+    CeremonyReading: ('ceremony_id', Ceremony),
+    ReceptionTimelineItem: ('reception_id', Reception),
+    MenuItem: ('reception_id', Reception),
+    SeatingTable: ('reception_id', Reception),
+    VenueFixture: ('reception_id', Reception),
+    HoneymoonItinerary: ('honeymoon_id', Honeymoon),
+    PackingItem: ('honeymoon_id', Honeymoon),
+    BudgetExpense: ('budget_id', Budget),
+    BudgetCategoryLimit: ('budget_id', Budget),
+    VendorNote: ('vendor_id', Vendor),
+    CustomRsvpAnswer: ('question_id', CustomRsvpQuestion),
+}
+
+
+def owning_wedding_id(entity):
+    """Return the id of the wedding that owns entity, or None if unknown."""
+    while entity is not None:
+        wedding_id = getattr(entity, 'wedding_id', None)
+        if wedding_id is not None:
+            return wedding_id
+        link = _PARENT_LINKS.get(type(entity))
+        if link is None:
+            return None
+        fk_attr, parent_model = link
+        parent_id = getattr(entity, fk_attr, None)
+        entity = db.session.get(parent_model, parent_id) if parent_id is not None else None
+    return None
+
+
 def get_entity_or_404(model, entity_id, wedding_id):
     """Get a child entity by ID, verifying it belongs to the given wedding.
 
-    Aborts with 404 if the entity does not exist or does not belong to the wedding.
+    Aborts with 404 if the entity does not exist, does not belong to the
+    wedding, or its owning wedding cannot be determined.
     """
+    if entity_id is None:
+        abort(404)
     entity = model.query.get_or_404(entity_id)
-    if hasattr(entity, 'wedding_id') and entity.wedding_id != wedding_id:
+    if owning_wedding_id(entity) != wedding_id:
         abort(404)
     return entity
 
@@ -2639,7 +2675,7 @@ def honeymoon_packing_add(wedding_id):
 @app.route('/wedding/<int:wedding_id>/honeymoon/packing/<int:item_id>/toggle', methods=['POST'])
 @login_required
 def honeymoon_packing_toggle(wedding_id, item_id):
-    item = PackingItem.query.get_or_404(item_id)
+    item = get_entity_or_404(PackingItem, item_id, wedding_id)
     item.packed = not item.packed
     db.session.commit()
     return redirect(url_for('honeymoon_view', wedding_id=wedding_id))
@@ -2647,7 +2683,7 @@ def honeymoon_packing_toggle(wedding_id, item_id):
 @app.route('/wedding/<int:wedding_id>/honeymoon/packing/<int:item_id>/delete', methods=['POST'])
 @login_required
 def honeymoon_packing_delete(wedding_id, item_id):
-    item = PackingItem.query.get_or_404(item_id)
+    item = get_entity_or_404(PackingItem, item_id, wedding_id)
     db.session.delete(item)
     db.session.commit()
     return redirect(url_for('honeymoon_view', wedding_id=wedding_id))
@@ -2712,7 +2748,7 @@ def reception_timeline_add(wedding_id):
 @app.route('/wedding/<int:wedding_id>/reception/timeline/<int:item_id>/delete', methods=['POST'])
 @login_required
 def reception_timeline_delete(wedding_id, item_id):
-    item = ReceptionTimelineItem.query.get_or_404(item_id)
+    item = get_entity_or_404(ReceptionTimelineItem, item_id, wedding_id)
     db.session.delete(item)
     db.session.commit()
     flash('Timeline item removed.', 'success')
@@ -2737,7 +2773,7 @@ def reception_menu_add(wedding_id):
 @app.route('/wedding/<int:wedding_id>/reception/menu/<int:item_id>/delete', methods=['POST'])
 @login_required
 def reception_menu_delete(wedding_id, item_id):
-    item = MenuItem.query.get_or_404(item_id)
+    item = get_entity_or_404(MenuItem, item_id, wedding_id)
     db.session.delete(item)
     db.session.commit()
     flash('Menu item removed.', 'success')
@@ -2792,7 +2828,7 @@ def ceremony_reading_add(wedding_id):
 @app.route('/wedding/<int:wedding_id>/ceremony/reading/<int:reading_id>/delete', methods=['POST'])
 @login_required
 def ceremony_reading_delete(wedding_id, reading_id):
-    reading = CeremonyReading.query.get_or_404(reading_id)
+    reading = get_entity_or_404(CeremonyReading, reading_id, wedding_id)
     db.session.delete(reading)
     db.session.commit()
     flash('Reading removed.', 'success')
@@ -2801,7 +2837,7 @@ def ceremony_reading_delete(wedding_id, reading_id):
 @app.route('/wedding/<int:wedding_id>/ceremony/timeline/<int:item_id>/delete', methods=['POST'])
 @login_required
 def ceremony_timeline_delete(wedding_id, item_id):
-    item = CeremonyTimelineItem.query.get_or_404(item_id)
+    item = get_entity_or_404(CeremonyTimelineItem, item_id, wedding_id)
     db.session.delete(item)
     db.session.commit()
     flash('Timeline item removed.', 'success')
@@ -2854,7 +2890,8 @@ def day_of_add(wedding_id):
         # Assign participants
         participant_ids = request.form.getlist('participants')
         for pid in participant_ids:
-            participant = WeddingParticipant.query.get(int(pid))
+            participant = WeddingParticipant.query.filter_by(
+                id=int(pid), wedding_id=wedding_id).first()
             if participant:
                 item.assigned_participants.append(participant)
         db.session.commit()
@@ -2883,7 +2920,8 @@ def day_of_edit(wedding_id, item_id):
         item.assigned_participants.clear()
         participant_ids = request.form.getlist('participants')
         for pid in participant_ids:
-            participant = WeddingParticipant.query.get(int(pid))
+            participant = WeddingParticipant.query.filter_by(
+                id=int(pid), wedding_id=wedding_id).first()
             if participant:
                 item.assigned_participants.append(participant)
         db.session.commit()
@@ -4502,6 +4540,7 @@ def vendor_notes_view(wedding_id, vendor_id):
 @app.route('/wedding/<int:wedding_id>/vendors/<int:vendor_id>/notes/add', methods=['POST'])
 @login_required
 def vendor_note_add(wedding_id, vendor_id):
+    get_entity_or_404(Vendor, vendor_id, wedding_id)
     note = VendorNote(
         vendor_id=vendor_id,
         note_type=request.form.get('note_type'),
@@ -4517,7 +4556,9 @@ def vendor_note_add(wedding_id, vendor_id):
 @app.route('/wedding/<int:wedding_id>/vendors/<int:vendor_id>/notes/<int:note_id>/delete', methods=['POST'])
 @login_required
 def vendor_note_delete(wedding_id, vendor_id, note_id):
-    note = VendorNote.query.get_or_404(note_id)
+    note = get_entity_or_404(VendorNote, note_id, wedding_id)
+    if note.vendor_id != vendor_id:
+        abort(404)
     db.session.delete(note)
     db.session.commit()
     flash('Note removed.', 'success')
@@ -4566,7 +4607,7 @@ def vendor_quote_add(wedding_id):
 @app.route('/wedding/<int:wedding_id>/vendor-quotes/<int:quote_id>/select', methods=['POST'])
 @login_required
 def vendor_quote_select(wedding_id, quote_id):
-    quote = VendorQuote.query.get_or_404(quote_id)
+    quote = get_entity_or_404(VendorQuote, quote_id, wedding_id)
     quote.is_selected = not quote.is_selected
     db.session.commit()
     return redirect(url_for('vendor_quotes_view', wedding_id=wedding_id))
@@ -4574,7 +4615,7 @@ def vendor_quote_select(wedding_id, quote_id):
 @app.route('/wedding/<int:wedding_id>/vendor-quotes/<int:quote_id>/delete', methods=['POST'])
 @login_required
 def vendor_quote_delete(wedding_id, quote_id):
-    quote = VendorQuote.query.get_or_404(quote_id)
+    quote = get_entity_or_404(VendorQuote, quote_id, wedding_id)
     db.session.delete(quote)
     db.session.commit()
     flash('Quote removed.', 'success')
@@ -4859,7 +4900,7 @@ def guest_group_bulk_assign(wedding_id, group_id):
     guest_ids = request.form.getlist('guest_ids')
     count = 0
     for gid in guest_ids:
-        guest = Guest.query.get(int(gid))
+        guest = Guest.query.filter_by(id=int(gid), wedding_id=wedding_id).first()
         if guest:
             existing_tags = [t.strip() for t in (guest.social_groups or '').split(',') if t.strip()]
             if group.name not in existing_tags:
@@ -5461,13 +5502,15 @@ def seating_assign(wedding_id):
     guest_id = request.form.get('guest_id', type=int)
     table_id = request.form.get('table_id', type=int)
     guest = get_entity_or_404(Guest, guest_id, wedding_id)
+    if table_id:
+        get_entity_or_404(SeatingTable, table_id, wedding_id)
     guest.table_id = table_id if table_id else None
     db.session.commit()
     msg = f'{guest.name} assigned!'
     category = 'success'
     if table_id:
         warnings = []
-        table = SeatingTable.query.get(table_id)
+        table = db.session.get(SeatingTable, table_id)
         if table and len(table.assigned_guests) > table.capacity:
             warnings.append(f'table is now over capacity ({len(table.assigned_guests)}/{table.capacity})')
         if guest.rsvp_status != 'accepted':
@@ -5493,11 +5536,13 @@ def seating_unassign(wedding_id, guest_id):
 @login_required
 def seating_bulk_assign(wedding_id):
     table_id = request.form.get('table_id', type=int)
+    if table_id:
+        get_entity_or_404(SeatingTable, table_id, wedding_id)
     guest_ids = request.form.getlist('guest_ids')
     assigned = 0
     pending_count = 0
     for gid in guest_ids:
-        guest = Guest.query.get(int(gid))
+        guest = Guest.query.filter_by(id=int(gid), wedding_id=wedding_id).first()
         if guest:
             guest.table_id = table_id
             assigned += 1
@@ -5643,6 +5688,8 @@ def seating_preference_add(wedding_id):
     if guest_id == other_guest_id:
         flash('Cannot create a preference for the same guest.', 'warning')
         return redirect(url_for('seating_preferences', wedding_id=wedding_id))
+    get_entity_or_404(Guest, guest_id, wedding_id)
+    get_entity_or_404(Guest, other_guest_id, wedding_id)
 
     # Check for contradictory reverse preference (A→B "together" vs B→A "apart")
     reverse = SeatingPreference.query.filter_by(
