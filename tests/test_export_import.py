@@ -320,6 +320,88 @@ class TestBadUploads:
         assert "No data was imported" in response.get_data(as_text=True)
 
 
+class TestMalformedFileShapes:
+    """A file of the wrong shape is refused or skipped section by section, never a 500.
+
+    The import assumed the file was a JSON object whose sections were lists of
+    objects. A file that was a bare number or string, a section that was a
+    number, or a vendor communication log that wasn't a list of objects raised
+    TypeError or AttributeError, which nothing caught.
+    """
+
+    SKIPPED = "These sections were not in the expected format and were skipped:"
+
+    @pytest.mark.parametrize("payload", ["5", '"export_version"', "null", "[]", "true"])
+    def test_a_file_that_is_not_a_json_object_is_refused(self, app, populated_client,
+                                                        empty_target, payload):
+        client, _ = populated_client
+        response = upload(client, empty_target, payload)
+        assert response.status_code == 200
+        assert "does not appear to be a valid" in response.get_data(as_text=True)
+
+    @pytest.mark.parametrize("bad_guests", [5, "Ann, Bob", {"name": "Ann"}, True])
+    def test_a_section_that_is_not_a_list_is_skipped(self, app, populated_client,
+                                                    empty_target, bad_guests):
+        client, _ = populated_client
+        response = upload(client, empty_target, {
+            "export_version": "1.0",
+            "guests": bad_guests,
+            "tasks": [{"title": "Still lands", "due_date": "2027-05-01T00:00:00"}],
+        })
+        assert response.status_code == 200
+        body = response.get_data(as_text=True)
+        assert f"{self.SKIPPED} guests." in body
+        with app.app_context():
+            assert Guest.query.filter_by(wedding_id=empty_target).count() == 0
+            assert [t.title for t in Task.query.filter_by(wedding_id=empty_target)] == ["Still lands"]
+
+    def test_vendors_and_ideas_sections_that_are_not_lists_are_skipped(
+            self, app, populated_client, empty_target):
+        client, _ = populated_client
+        response = upload(client, empty_target, {
+            "export_version": "1.0",
+            "vendors": 5,
+            "inspiration_ideas": {"title": "x"},
+        })
+        assert response.status_code == 200
+        body = response.get_data(as_text=True)
+        assert f"{self.SKIPPED} vendors, inspiration ideas." in body
+        assert "No data was imported" in body
+
+    def test_a_communication_log_that_is_not_a_list_keeps_the_vendor(
+            self, app, populated_client, empty_target):
+        client, _ = populated_client
+        response = upload(client, empty_target, {
+            "export_version": "1.0",
+            "vendors": [{"category": "florist", "business_name": "Petal Co",
+                         "communication_log": 5}],
+        })
+        assert response.status_code == 200
+        assert f"{self.SKIPPED} vendor communication log." in response.get_data(as_text=True)
+        with app.app_context():
+            vendor = Vendor.query.filter_by(wedding_id=empty_target).one()
+            assert vendor.business_name == "Petal Co"
+            assert VendorNote.query.filter_by(vendor_id=vendor.id).count() == 0
+
+    def test_communication_log_entries_that_are_not_objects_are_skipped(
+            self, app, populated_client, empty_target):
+        client, _ = populated_client
+        response = upload(client, empty_target, {
+            "export_version": "1.0",
+            "vendors": [{"category": "florist", "business_name": "Petal Co",
+                         "communication_log": ["called them", 7,
+                                               {"subject": "Quote", "content": "Sent"}]}],
+        })
+        assert response.status_code == 200
+        body = response.get_data(as_text=True)
+        assert "2 rows could not be imported" in body
+        assert "vendor notes" in body
+        with app.app_context():
+            vendor = Vendor.query.filter_by(wedding_id=empty_target).one()
+            notes = VendorNote.query.filter_by(vendor_id=vendor.id).all()
+            assert [n.subject for n in notes] == ["Quote"]
+
+
 class TestRowsMissingRequiredFields:
     """A hand-edited or older file can drop a NOT NULL field; that row is
     skipped, the rest still import, and the user never sees a 500."""
@@ -338,7 +420,8 @@ class TestRowsMissingRequiredFields:
                                content_type="multipart/form-data")
         assert response.status_code == 302
         body = client.get(response.headers["Location"]).get_data(as_text=True)
-        assert "1 row could not be imported" in body
+        assert ("1 row could not be imported because it was incomplete or not in "
+                "the expected format (tasks).") in body
         with app.app_context():
             assert [t.title for t in Task.query.filter_by(wedding_id=empty_target)] == ["Has due date"]
             assert Guest.query.filter_by(wedding_id=empty_target).count() == 1
