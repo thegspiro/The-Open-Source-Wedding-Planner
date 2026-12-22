@@ -134,24 +134,33 @@ With Option C, `scripts/auto-update.sh` can update the app every night when GitH
 
 1. Install the **User Scripts** plugin from Community Applications
 2. Go to **Settings** → **User Scripts** → **Add New Script** and name it `wedding-organizer-update`
-3. Edit the script and replace its contents with:
+3. Give the clone's code to `nobody:users`, Unraid's usual owner for `appdata`, and close it to everyone else. From the Unraid terminal:
+   ```bash
+   cd /mnt/user/appdata/wedding-organizer
+   find . \( -path './instance/*' -o -path './backups/*' -o -path './logs/*' \) -prune -o -exec chown -h nobody:users {} +
+   chmod -R go-w .
+   ```
+4. Edit the script and replace its contents with this. It runs the update only if no account other than root and `nobody` can change it:
    ```bash
    #!/bin/bash
-   /mnt/user/appdata/wedding-organizer/scripts/auto-update.sh
+   APP=/mnt/user/appdata/wedding-organizer
+   OWNER=nobody
+   if ! unsafe=$(find "$APP" "$APP/scripts" "$APP/scripts/auto-update.sh" -prune \
+           \( \( ! -user root ! -user "$OWNER" \) -o -perm -g+w -o -perm -o+w \) -print) \
+       || [ -n "$unsafe" ] || [ ! -f "$APP/scripts/auto-update.sh" ]; then
+       echo "Not running $APP/scripts/auto-update.sh: another account could have changed it. See INSTALL.md." >&2
+       exit 1
+   fi
+   exec "$APP/scripts/auto-update.sh"
    ```
-4. Set the schedule to **Custom** and enter `0 3 * * *` (3 am every day, in the time zone set under **Settings** → **Date and Time**)
-5. Click **Apply**
+5. Set the schedule to **Custom** and enter `0 3 * * *` (3 am every day, in the time zone set under **Settings** → **Date and Time**)
+6. Click **Apply**
 
-If you started the stack from the **Compose Manager** plugin's UI rather than with `docker-compose up -d` in the clone, add `export COMPOSE_PROJECT_NAME=<your stack's project name>` above the update line, so the script finds the running container.
+If you started the stack from the **Compose Manager** plugin's UI rather than with `docker-compose up -d` in the clone, add `export COMPOSE_PROJECT_NAME=<your stack's project name>` above the `exec` line, so the script finds the running container.
 
 Click **Run Script** once to check it works; it should log `Already up to date`. Results are written to `/mnt/user/appdata/wedding-organizer/logs/auto-update.log`, and pre-update database backups go to `/mnt/user/appdata/wedding-organizer/backups/`.
 
-User Scripts runs as `root`, so the script runs code from the clone as `root`. Keep the clone owned by `root` and not writable by other users. If you cloned it from the Unraid terminal in step 4 of Option C, it already is, because the terminal logs in as `root`. If the log reports `dubious ownership`, fix the ownership once from the Unraid terminal rather than telling git to trust the directory:
-
-```bash
-chown -R root:root /mnt/user/appdata/wedding-organizer
-chmod -R go-w /mnt/user/appdata/wedding-organizer
-```
+User Scripts runs as `root`. The script then runs git as `nobody`, the clone's owner, and runs Docker as `root`. Docker Compose reads its files from the clone, so anything that can write the clone as `nobody` can run commands as root. That includes the `appdata` share, if it is exported writable. The script refuses to update if any of the clone's code belongs to another account or is writable by its group or others, or if a data folder (`instance/`, `backups/`, `logs/`) holds a symbolic link. That refusal is printed in the User Scripts log for the run, not in `auto-update.log`, with the first offending paths; step 3 fixes ownership, and a link in a data folder must be removed by hand. It does not check `/mnt/user/appdata` itself. See [Who owns the clone](../INSTALL.md#who-owns-the-clone).
 
 If an update fails, the previous version is restored and that commit is not tried again until newer commits arrive; delete `/mnt/user/appdata/wedding-organizer/.auto-update.failed` to retry it sooner. If the array is stopped or the server reboots during an update, the next run rolls back to the previous version first. See [Automatic Nightly Updates](../INSTALL.md#automatic-nightly-updates-docker-compose) for both.
 

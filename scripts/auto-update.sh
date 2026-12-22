@@ -30,6 +30,16 @@
 #                                app was started under a project name other
 #                                than the clone's directory name.
 #
+# Ownership: run as root, Docker Compose runs as root, but when the clone
+# belongs to another account (on Unraid, usually nobody:users) every git
+# command runs as that account, through setpriv(1) or runuser(1). Either way
+# the script refuses to run if the clone's code (everything but what is in the
+# database, backup and log folders), or what its links point to, belongs to
+# anyone but root and the clone's owner, or can be written by its group or
+# other users, or if a data folder holds a symbolic link. It cannot check itself: before
+# running it as root, check that this file and its folders pass the same test
+# (INSTALL.md shows how).
+#
 # Exit status:
 #   0  already up to date, updated successfully, or skipped because the app
 #      was not running
@@ -88,15 +98,137 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 # startup. A signal trap runs inside whatever command was executing, including
 # run_logged's redirection into the log, so plain stdout would send a
 # rollback's messages only to the log file.
+# Until check_code_ownership passes, messages are not written to the log
+# file: its folder is part of what is being checked.
+LOG_TO_FILE=0
 log() {
     line="$(date '+%Y-%m-%d %H:%M:%S') [$1] $2"
     printf '%s\n' "$line" >&8
-    printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null
+    if [ "$LOG_TO_FILE" = 1 ]; then
+        printf '%s\n' "$line" >>"$LOG_FILE" 2>/dev/null
+    fi
 }
 
 # Run a command with its output appended to the log, not the terminal.
 run_logged() {
     "$@" >>"$LOG_FILE" 2>&1
+}
+
+# --- ownership ------------------------------------------------------------------
+# Set by set_up_git_user when root updates a clone that another account owns.
+CLONE_UID=''
+CLONE_GID=''
+CLONE_USER=''
+GIT_DROP=''
+
+# Every git command in this script goes through here. Running git as the
+# clone's owner keeps root out of what git fetches and runs (hooks, config),
+# and keeps the files a merge writes owned by that account. HOME points
+# nowhere, so the owner's git does not try to read root's configuration.
+git() {
+    case "$GIT_DROP" in
+        setpriv)
+            setpriv --reuid="$CLONE_UID" --regid="$CLONE_GID" --clear-groups -- \
+                env HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent git "$@" ;;
+        runuser)
+            runuser -u "$CLONE_USER" -- \
+                env HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent git "$@" ;;
+        *) command git "$@" ;;
+    esac
+}
+
+# Who owns the clone, and how root can run git as that account.
+set_up_git_user() {
+    # shellcheck disable=SC2012 # ls -n is the portable way to read a numeric owner
+    CLONE_UID=$(ls -ldn . 2>/dev/null | awk '{ print $3 }')
+    # shellcheck disable=SC2012
+    CLONE_GID=$(ls -ldn . 2>/dev/null | awk '{ print $4 }')
+    if ! is_whole_number "$CLONE_UID" || ! is_whole_number "$CLONE_GID"; then
+        log ERROR "Could not read who owns $REPO_DIR."
+        return 1
+    fi
+    if [ "$(id -u)" -ne 0 ] || [ "$CLONE_UID" -eq 0 ]; then
+        return 0
+    fi
+    if command -v setpriv >/dev/null 2>&1; then
+        GIT_DROP=setpriv
+    elif command -v runuser >/dev/null 2>&1; then
+        CLONE_USER=$(awk -F: -v uid="$CLONE_UID" '$3 == uid { print $1; exit }' /etc/passwd)
+        if [ -z "$CLONE_USER" ]; then
+            log ERROR "$REPO_DIR belongs to user ID $CLONE_UID, which has no account in /etc/passwd, and setpriv is not installed. Not updating."
+            return 1
+        fi
+        GIT_DROP=runuser
+    else
+        log ERROR "$REPO_DIR belongs to user ID $CLONE_UID, not root, but neither setpriv nor runuser is installed to run git as that account. Not updating."
+        return 1
+    fi
+}
+
+# The data folders inside the clone, relative to it, one per line: instance,
+# and the backup and log folders when they are inside the clone, however their
+# settings spell them. A setting that can't be spelled plainly relative to the
+# clone (outside it, or with "..", a newline or a glob character) is left out,
+# so that folder's contents are checked as code.
+data_dirs() {
+    printf '%s\n' instance
+    for data_dir in "$BACKUP_DIR" "$(dirname -- "$LOG_FILE")"; do
+        case "$data_dir" in
+            "$REPO_DIR"/*) data_dir=${data_dir#"$REPO_DIR"/} ;;
+            /*) continue ;;
+        esac
+        while :; do
+            case "$data_dir" in
+                ./*) data_dir=${data_dir#./} ;;
+                */) data_dir=${data_dir%/} ;;
+                *) break ;;
+            esac
+        done
+        case "$data_dir" in
+            ''|.|..|../*|*/..|*/../*|*'*'*|*'?'*|*'['*|*\\*) continue ;;
+            *'
+'*) continue ;;
+        esac
+        printf '%s\n' "$data_dir"
+    done
+}
+
+# Refuse to run code that an account other than root and the clone's owner
+# could have changed: a file or folder that belongs to anyone else, or that
+# its group or other users can write. Root writes into the data folders, so
+# each data folder itself is checked, and a symbolic link inside one is
+# refused (it could redirect those writes), but nothing else in them is. A
+# link's own mode is always rwx, so a link elsewhere is checked by what it
+# points to (all of it, for a folder); a link that points nowhere is refused.
+# This runs before the script writes anything in the clone.
+check_code_ownership() {
+    dirs=$(data_dirs)
+    set -f
+    old_ifs=$IFS
+    IFS='
+'
+    set -- .
+    for data_dir in $dirs; do
+        # -name '*' is always true: everything else in a data folder passes.
+        set -- "$@" -path "./$data_dir/*" '(' -type l -print -o -name '*' ')' -o
+    done
+    IFS=$old_ifs
+    set +f
+    set -- "$@" '!' -type l '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
+        -o -perm -0020 -o -perm -0002 ')' -print \
+        -o -type l -exec find -L '{}' '(' '(' '!' -user 0 '!' -user "$CLONE_UID" ')' \
+        -o -perm -0020 -o -perm -0002 ')' -print ';'
+    # Errors from either find are output too, so they also stop the update.
+    if ! unsafe=$(find "$@" 2>&1); then
+        log ERROR "Could not check who can change the files in $REPO_DIR. Not updating:"
+        printf '%s\n' "$unsafe" | head -n 5 >&8
+        return 1
+    fi
+    if [ -n "$unsafe" ]; then
+        log ERROR "Some files in $REPO_DIR, or files its links point to, belong to an account other than root and the clone's owner, can be written by their group or other users, or are links inside a data folder, so they could have been changed to run commands as $(id -un 2>/dev/null || id -u) or to redirect what it writes. Not updating. Fix the ownership as INSTALL.md describes. The first of them:"
+        printf '%s\n' "$unsafe" | head -n 5 >&8
+        return 1
+    fi
 }
 
 is_whole_number() {
@@ -580,10 +712,28 @@ on_signal() {
 
 exec 8>&1
 
+# Files this script and git create are never writable by group or others,
+# whatever umask the scheduler starts it with, so they pass
+# check_code_ownership on the next run.
+umask "$(printf '%03o' "$(( $(umask) | 022 ))")"
+
 if ! cd "$REPO_DIR"; then
     printf '%s\n' "auto-update: cannot enter $REPO_DIR" >&2
     exit 1
 fi
+
+# Before the script writes anything in the clone (log, lock, state) and before
+# git or Docker runs anything from it. A refusal is only printed, not logged
+# to the file. A run interrupted mid-update leaves a state file: refusing then
+# leaves the app in that state.
+if ! set_up_git_user || ! check_code_ownership; then
+    if [ -f "$STATE_FILE" ]; then
+        log ERROR "An unfinished update was not rolled back. Fix the above and run this script again."
+        exit 2
+    fi
+    exit 1
+fi
+LOG_TO_FILE=1
 
 mkdir -p "$(dirname -- "$LOG_FILE")" 2>/dev/null
 if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE")" -gt "$LOG_MAX_BYTES" ]; then
@@ -618,6 +768,10 @@ done
 if ! detect_compose; then
     log ERROR "Neither 'docker compose' nor 'docker-compose' is available."
     finish 1
+fi
+
+if [ -n "$GIT_DROP" ]; then
+    log INFO "Running git as user ID $CLONE_UID, the owner of $REPO_DIR."
 fi
 
 if ! git rev-parse --git-dir >/dev/null 2>&1; then

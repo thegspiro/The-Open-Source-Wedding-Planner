@@ -160,6 +160,10 @@ def _git(cwd, *args):
 @pytest.fixture
 def deployment(tmp_path, monkeypatch):
     """A deployed clone on `main`, its upstream, and a stand-in docker."""
+    return _make_deployment(tmp_path, monkeypatch)
+
+
+def _make_deployment(tmp_path, monkeypatch):
     for var, value in {
         "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
         "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
@@ -228,7 +232,8 @@ def deployment(tmp_path, monkeypatch):
 
         @staticmethod
         def head():
-            return _git(deploy, "rev-parse", "HEAD")
+            # safe.directory: TestOwnership gives the clone to another account.
+            return _git(deploy, "-c", "safe.directory=*", "rev-parse", "HEAD")
 
         @staticmethod
         def raw_docker_calls():
@@ -1255,3 +1260,262 @@ def test_settle_code_leaves_an_inactive_journal_harmless(tmp_path):
     Path(f"{db}-journal").write_bytes(b"")
     subprocess.run([sys.executable, "-c", _settle_code(), str(db)], check=True)
     assert sqlite3.connect(db).execute("select x from t").fetchall() == [("a",)]
+
+
+# --- ownership ------------------------------------------------------------------
+
+IS_ROOT = getattr(os, "geteuid", lambda: -1)() == 0
+NEEDS_ROOT = pytest.mark.skipif(not IS_ROOT, reason="needs root to change file owners")
+REFUSED = "could have been changed to run commands as"
+
+
+def _nobody():
+    try:
+        import pwd
+        entry = pwd.getpwnam("nobody")
+        return entry.pw_uid, entry.pw_gid
+    except (ImportError, KeyError):
+        return 65534, 65534
+
+
+def _chown_code(deploy, uid, gid):
+    """Give the clone to an account as INSTALL.md says: the data folders too, not what is in them."""
+    data = (deploy / "instance", deploy / "backups", deploy / "logs")
+    for dirpath, dirnames, filenames in os.walk(deploy):
+        here = Path(dirpath)
+        for name in dirnames:
+            if here / name in data:
+                os.chown(here / name, uid, gid)
+        dirnames[:] = [d for d in dirnames if here / d not in data]
+        os.chown(here, uid, gid)
+        for name in filenames:
+            os.chown(here / name, uid, gid, follow_symlinks=False)
+
+
+@pytest.fixture
+def shared_deployment(monkeypatch):
+    """A deployment under a folder every account can enter, for running git as nobody."""
+    import tempfile
+    base = Path(tempfile.mkdtemp(prefix="auto-update-", dir="/tmp"))
+    base.chmod(0o755)
+    try:
+        yield _make_deployment(base, monkeypatch)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+class TestOwnership:
+
+    @NEEDS_ROOT
+    @pytest.mark.skipif(shutil.which("setpriv") is None and shutil.which("runuser") is None,
+                        reason="needs setpriv or runuser")
+    def test_root_runs_git_as_the_clone_owner(self, shared_deployment):
+        deployment = shared_deployment
+        uid, gid = _nobody()
+        new = deployment.push_commit(files={"app.txt": "v2\n", "added.txt": "new file\n"})
+        _chown_code(deployment.path, uid, gid)
+        # The stand-in "GitHub" is a local repository, and git refuses to read
+        # a local repository another account owns. The real one is fetched over
+        # HTTPS, where that check does not apply.
+        _chown_code(deployment.path.parent / "upstream.git", uid, gid)
+
+        result = deployment.run()
+
+        log = deployment.log.read_text() if deployment.log.exists() else ""
+        assert result.returncode == 0, result.stdout + result.stderr + log
+        assert deployment.head() == new
+        assert f"Running git as user ID {uid}" in result.stdout
+        # Files the merge wrote, and git's own, belong to the owner, not root.
+        assert (deployment.path / "added.txt").stat().st_uid == uid
+        assert (deployment.path / ".git" / "FETCH_HEAD").stat().st_uid == uid
+        assert (deployment.path / ".git" / "ORIG_HEAD").stat().st_uid == uid
+        # Docker still ran (as root) and the database was migrated.
+        assert _ran(deployment.docker_calls(), "compose build")
+        assert deployment.db.read_bytes() == ORIGINAL_DB + b" migrated"
+
+    @NEEDS_ROOT
+    def test_a_file_owned_by_another_account_is_refused(self, deployment):
+        before = deployment.head()
+        deployment.push_commit()
+        os.chown(deployment.path / "app.txt", 12345, 12345)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert "./app.txt" in result.stdout
+        assert deployment.head() == before
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
+
+    @pytest.mark.parametrize("target, mode", [
+        ("scripts/baseline_migrations.py", 0o664),
+        ("scripts", 0o777),
+        (".", 0o775),
+        (".git/config", 0o646),
+    ])
+    def test_code_writable_by_group_or_others_is_refused(self, deployment, target, mode):
+        before = deployment.head()
+        deployment.push_commit()
+        (deployment.path / target).chmod(mode)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert deployment.head() == before
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
+        # The refusal is printed, not written into the clone it does not trust.
+        assert not deployment.log.exists() or REFUSED not in deployment.log.read_text()
+
+    def test_what_is_in_the_data_folders_is_not_checked(self, deployment):
+        new = deployment.push_commit()
+        deployment.db.chmod(0o666)
+        (deployment.path / "backups").mkdir()
+        (deployment.path / "backups" / "open.db").write_text("x")
+        (deployment.path / "backups" / "open.db").chmod(0o666)
+
+        result = deployment.run()
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    @pytest.mark.parametrize("folder", ["instance", "backups", "logs"])
+    def test_a_data_folder_others_can_write_is_refused(self, deployment, folder):
+        """Root writes into these, so whoever can write one could redirect that."""
+        deployment.push_commit()
+        (deployment.path / folder).mkdir(exist_ok=True)
+        (deployment.path / folder).chmod(0o777)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert f"./{folder}\n" in result.stdout + "\n"
+
+    @NEEDS_ROOT
+    def test_a_data_folder_owned_by_another_account_is_refused_until_the_documented_chown(
+            self, deployment):
+        """INSTALL.md's permission fix can leave instance/ owned by UID 1000."""
+        new = deployment.push_commit()
+        os.chown(deployment.path / "instance", 1000, 1000)
+        os.chown(deployment.db, 1000, 1000)
+
+        refused = deployment.run()
+        assert refused.returncode == 1
+        assert "./instance\n" in refused.stdout + "\n"
+
+        subprocess.run(
+            ["sh", "-c", "find . \\( -path './instance/*' -o -path './backups/*' -o -path './logs/*' \\) "
+             "-prune -o -exec chown -h root:root {} + && chmod -R go-w ."],
+            cwd=deployment.path, check=True)
+        assert deployment.db.stat().st_uid == 1000  # what is inside keeps its owner
+        result = deployment.run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    @pytest.mark.parametrize("spelling", ["./logs/auto-update.log", "{clone}/logs/auto-update.log",
+                                          "logs//auto-update.log"])
+    def test_the_log_folder_is_recognised_however_it_is_spelled(
+            self, deployment, monkeypatch, spelling):
+        new = deployment.push_commit()
+        (deployment.path / "logs").mkdir()
+        (deployment.path / "logs" / "old.log").write_text("x")
+        (deployment.path / "logs" / "old.log").chmod(0o666)
+        monkeypatch.setenv("AUTO_UPDATE_LOG", spelling.format(clone=deployment.path))
+
+        result = deployment.run()
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    def test_a_link_to_a_safe_file_in_the_clone_is_accepted(self, deployment):
+        new = deployment.push_commit()
+        os.symlink("app.txt", deployment.path / "link-to-app")
+
+        result = deployment.run()
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert deployment.head() == new
+
+    @pytest.mark.parametrize("kind", ["file", "folder", "dangling"])
+    def test_a_link_to_something_others_can_write_is_refused(self, deployment, tmp_path, kind):
+        """Compose reads .env as root, so a linked .env must pass the check too."""
+        before = deployment.head()
+        deployment.push_commit()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        if kind == "file":
+            target = outside / "env"
+            target.write_text("COMPOSE_FILE=/elsewhere/compose.yml\n")
+            target.chmod(0o666)
+        elif kind == "folder":
+            target = outside / "dir"
+            target.mkdir()
+            (target / "inner.yml").write_text("x")
+            (target / "inner.yml").chmod(0o666)
+        else:
+            target = outside / "missing"
+        os.symlink(target, deployment.path / ".env")
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert deployment.head() == before
+        assert deployment.docker_calls() == []  # refused before Docker was even asked
+
+    @pytest.mark.parametrize("folder, name", [
+        ("backups", "wedding_organizer-{rev}.db"),
+        ("logs", "auto-update.log"),
+        ("instance", "elsewhere.db"),
+        ("backups", "nested/deeper/link"),
+    ])
+    def test_a_link_inside_a_data_folder_is_refused(self, deployment, tmp_path, folder, name):
+        """Root writes into the data folders, so a link there could redirect a write."""
+        before = deployment.head()
+        deployment.push_commit()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        target = outside / "precious"
+        target.write_text("keep me\n")
+        link = deployment.path / folder / name.format(rev=before[:12])
+        link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, link)
+
+        result = deployment.run()
+
+        assert result.returncode == 1
+        assert REFUSED in result.stdout
+        assert f"./{folder}/{name.format(rev=before[:12])}" in result.stdout
+        assert target.read_text() == "keep me\n"
+        assert deployment.head() == before
+        assert deployment.docker_calls() == []
+        # Nothing was written into the clone: no lock, state or rotated log.
+        assert not deployment.state_file.exists()
+        assert not (deployment.path / "logs" / "auto-update.log.1").exists()
+
+    def test_refusing_during_an_unfinished_update_needs_attention(self, deployment):
+        deployment.state_file.write_text("OLD_REV=x\n")
+        (deployment.path / "app.txt").chmod(0o666)
+
+        result = deployment.run()
+
+        assert result.returncode == 2
+        assert "unfinished update was not rolled back" in result.stdout
+        assert deployment.state_file.read_text() == "OLD_REV=x\n"
+
+    def test_a_permissive_umask_does_not_make_its_own_files_unsafe(self, deployment):
+        deployment.push_commit()
+
+        def run_with_open_umask():
+            return subprocess.run(["sh", str(deployment.script)], capture_output=True,
+                                  text=True, timeout=60, preexec_fn=lambda: os.umask(0))
+
+        first = run_with_open_umask()
+        assert first.returncode == 0, first.stdout + first.stderr
+        assert deployment.log.stat().st_mode & 0o022 == 0
+        assert (deployment.path / "app.txt").stat().st_mode & 0o022 == 0
+        deployment.push_commit("v3")
+        second = run_with_open_umask()
+        assert second.returncode == 0, second.stdout + second.stderr
+        assert REFUSED not in second.stdout
