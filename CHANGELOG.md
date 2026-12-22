@@ -13,9 +13,14 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Shot list CSV export has a trailing `Reference links` column
 - Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
 
+- **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
+
 ### Security
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
+- **The app refuses to start under gunicorn (the Docker image) when `SECRET_KEY` is unset or one of the keys published in this repository** (`.env.example`, `docker-compose.yml`'s fallback, the Unraid template's old `change-me-to-a-random-string`, the built-in development key, and the placeholders in the Swarm and Kubernetes guides). Anyone can read those keys, so sessions signed with them could be forged. `python app.py`, `flask db` commands and tests still only warn
+- **Unraid template**: `SECRET_KEY` no longer has a prefilled value; it is required and masked
+- **`SECRET_KEY_FILE` is now read** when `SECRET_KEY` is unset, empty or an example value (as `docker-compose.yml` fills in), as the Docker Swarm guide already documented. Before, the app ignored it and the documented Swarm stack ran with the built-in development key
 - Docker images no longer pick up wedding data from the clone. `.dockerignore` matched `*.db` only at the top level, so backups in `backups/` (from `scripts/backup.sh` run with its default folder) were copied into images built from the clone. It now excludes databases and their SQLite `-journal`/`-wal`/`-shm` files at any depth, plus `backups/`, `logs/` and the update script's `.auto-update*` files. Rebuild the image to drop copies already in it
 
 ### Fixed
@@ -24,8 +29,10 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Photo shot list**: shots with no category, or a category outside the five standard ones (a JSON import can store either), were missing from the shot list page and the printed or PDF shot list, though they still appeared in the CSV export. They now appear under an "Other" heading after the standard categories, with their reference links. No schema change.
 - Wedding JSON import no longer fails with a server error when the file has the wrong shape: a file that isn't a JSON object is refused as not a valid export, a section that isn't a list (for example `"guests": 5`) or a vendor communication log that isn't a list is skipped and named in the import message, and log entries that aren't objects are skipped and counted
 - **Photo shot list**: re-attaching an idea to the shot it is already on (for example from a stale browser tab) now says so as information instead of showing an error; attaching an idea that is on another shot, or that isn't a Photography idea, explains which
+- **Unraid template**: pointed at a Docker Hub image that was never published, so installs failed at the pull. It now uses the GHCR image. Updating a template install does not migrate the database by itself; see the Unraid update steps in docs/DEPLOYMENT-GUIDES.md.
 
 ### Upgrade notes
+- **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.
 - Adds the `inspiration_idea` table with migration `b7e2c4d91a05`. **Existing installs must run `flask db upgrade`** (see INSTALL.md; back up first).
 
 ---

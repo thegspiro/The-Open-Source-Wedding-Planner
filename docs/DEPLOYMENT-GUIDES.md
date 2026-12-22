@@ -21,6 +21,8 @@ Step-by-step guides for running Wedding Organizer on popular self-hosting platfo
 
 Unraid supports Docker containers natively through its web UI.
 
+> **Maintainers:** the Unraid template pulls `ghcr.io/thegspiro/the-open-source-wedding-planner` without logging in, so the GHCR package must be **public**. GitHub creates it as private on the first publish. Make it public once, as the comment at the top of `.github/workflows/publish-image.yml` describes, then check with `docker logout ghcr.io && docker pull ghcr.io/thegspiro/the-open-source-wedding-planner:latest`. If the package is still private, installs fail with `unauthorized`.
+
 ### Option A: Community Applications (Recommended)
 
 If the Wedding Organizer template is available in Community Applications:
@@ -28,7 +30,7 @@ If the Wedding Organizer template is available in Community Applications:
 1. Go to **Apps** tab in Unraid
 2. Search for "Wedding Organizer"
 3. Click **Install**
-4. Configure the template (see settings below)
+4. Configure the template (see settings below). **Secret Key** is empty and required: paste the output of `openssl rand -hex 32`. The app will not start without it.
 5. Click **Apply**
 
 ### Option B: Manual Docker Container
@@ -40,7 +42,7 @@ If the Wedding Organizer template is available in Community Applications:
 | Field | Value |
 |-------|-------|
 | **Name** | `wedding-organizer` |
-| **Repository** | Build from Dockerfile or use your image |
+| **Repository** | `ghcr.io/thegspiro/the-open-source-wedding-planner:latest` |
 | **Network Type** | `bridge` |
 | **Port Mapping** | Host: `4345` -> Container: `4345` |
 
@@ -54,13 +56,52 @@ If the Wedding Organizer template is available in Community Applications:
 
 | Key | Value |
 |-----|-------|
-| `SECRET_KEY` | (generate with `openssl rand -hex 32`) |
+| `SECRET_KEY` | (required; generate with `openssl rand -hex 32`. The app will not start without it) |
 | `SMTP_HOST` | (optional) `smtp.gmail.com` |
 | `SMTP_PORT` | (optional) `587` |
 | `SMTP_USER` | (optional) your email |
 | `SMTP_PASSWORD` | (optional) your app password |
 
 6. Click **Apply**
+
+### Updating Options A and B
+
+The template and the Option B container use the pre-built image `ghcr.io/thegspiro/the-open-source-wedding-planner:latest`. A new image is published each time a change to `main` passes CI. Each image is also tagged `sha-<commit>`, so you can pin a container to a specific build or go back to one.
+
+Pulling a new image does **not** migrate the database. The app adds missing tables when it starts, but it does not add new columns to existing ones, so a version that needs a migration can fail with `no such column`. Update from the Unraid terminal instead of clicking **Apply update** on its own. These steps assume the container is named `wedding-organizer` and its data is at `/mnt/user/appdata/wedding-organizer`; use your own name and **App Data** path.
+
+Set `DB` to the database file name. It is `wedding_organizer.db` unless you set `DATABASE_URL` on the container to `sqlite:///<name>.db`, in which case it is `<name>.db`. If `DATABASE_URL` is anything else (an absolute path, or not SQLite), these steps do not apply. The commands pass `DATABASE_URL` explicitly, so the migration always works on the file that was just backed up. Each step runs only if the one before it succeeded:
+
+```bash
+IMAGE=ghcr.io/thegspiro/the-open-source-wedding-planner:latest
+DATA=/mnt/user/appdata/wedding-organizer
+DB=wedding_organizer.db
+BACKUP="$DATA/$DB.pre-update-$(date +%Y%m%d_%H%M%S)"
+
+docker pull "$IMAGE" &&
+docker stop wedding-organizer &&
+cp "$DATA/$DB" "$BACKUP" && cmp -s "$DATA/$DB" "$BACKUP" &&
+echo "Backup verified: $BACKUP" &&
+docker run --rm -v "$DATA:/app/instance" -e DATABASE_URL="sqlite:///$DB" \
+  -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 \
+  "$IMAGE" python scripts/baseline_migrations.py &&
+docker run --rm -v "$DATA:/app/instance" -e DATABASE_URL="sqlite:///$DB" \
+  -e SKIP_DB_CREATE_ALL=1 -e SKIP_REMINDER_THREAD=1 \
+  "$IMAGE" flask db upgrade &&
+echo "Migrated. Now apply the update in the Docker tab." ||
+echo "STOPPED: a step failed. Do not start the new version."
+```
+
+If it ends with `Migrated`, go to the **Docker** tab, click the container's icon and choose **Apply update** (or **Start** if it already shows as up to date).
+
+If it ends with `STOPPED`, do not start the new version:
+
+- If the output never printed `Backup verified`, the database was not changed. Start the container again as it was.
+- If it did, a migration step failed. Run `cp "$BACKUP" "$DATA/$DB"` in the same terminal to put the verified backup back. Then edit the container, set **Repository** to the `sha-<commit>` tag you were running before, and apply.
+
+[Why the baseline step](../INSTALL.md#updating) is needed is explained in INSTALL.md.
+
+The nightly auto-update script only works with Option C, because it updates from a git clone.
 
 ### Option C: Docker Compose on Unraid
 
@@ -323,6 +364,8 @@ metadata:
   namespace: wedding
 type: Opaque
 stringData:
+  # Replace with the output of: openssl rand -hex 32
+  # (the app refuses to start with this placeholder)
   SECRET_KEY: "your-generated-secret-key-here"
 
 ---
@@ -685,8 +728,8 @@ volumes:
 ```
 
 ```bash
-# Create the secret
-echo "your-secret-key" | docker secret create secret_key -
+# Create the secret from a newly generated random key
+openssl rand -hex 32 | docker secret create secret_key -
 
 # Deploy the stack
 docker stack deploy -c docker-stack.yml wedding

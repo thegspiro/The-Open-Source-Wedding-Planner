@@ -37,7 +37,7 @@ Access at: **http://localhost:4345**
 
 ### Generate a Secret Key
 
-You must change the `SECRET_KEY` in `.env` before running in production:
+You must set `SECRET_KEY` in `.env` before running the container. If it is unset, or still one of the example values from this repository, the container refuses to start and logs `Refusing to start`. Running `python app.py` for development only logs a warning.
 
 ```bash
 # Option 1: Python
@@ -63,7 +63,8 @@ cp .env.example .env
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SECRET_KEY` | Flask session encryption key | `change-me-...` (insecure) |
+| `SECRET_KEY` | Flask session signing key. Required: the container will not start with an example value | none |
+| `SECRET_KEY_FILE` | Path to a file holding the key, for Docker secrets (for example `/run/secrets/secret_key`). Used when `SECRET_KEY` is unset, empty or an example value (such as `docker-compose.yml`'s fallback); surrounding whitespace is stripped, and an unreadable file stops the app | none |
 
 ### Optional: Email (SMTP)
 
@@ -424,12 +425,19 @@ The `python:3.11-slim` base image supports all three architectures natively.
 
 ### Using a Pre-Built Image
 
-If you've pushed a multi-arch image to a registry, other users can pull it directly instead of building from source:
+A `linux/amd64` image is published to GitHub Container Registry each time a change to `main` passes CI:
+
+- `ghcr.io/thegspiro/the-open-source-wedding-planner:latest`: the newest build
+- `ghcr.io/thegspiro/the-open-source-wedding-planner:sha-<commit>`: a specific commit
+
+To use it instead of building from source:
 
 ```yaml
 # In docker-compose.yml, replace "build: ." with:
 services:
   wedding-organizer:
-    image: yourdockerhubuser/wedding-organizer:latest
+    image: ghcr.io/thegspiro/the-open-source-wedding-planner:latest
     # ... rest of config
 ```
+
+To update, run `docker-compose pull` in place of `docker-compose build`, then follow the rest of [Updating](#updating). Pulling a new image does not migrate the database by itself. For other architectures, or an image of your own, build and push with Buildx as shown above.

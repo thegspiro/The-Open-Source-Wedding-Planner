@@ -54,17 +54,74 @@ from security import init_security, rate_limit, sanitize_string, validate_email,
 __version__ = '2.10.0'
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
 app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///wedding_organizer.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-if app.config['SECRET_KEY'] in ('dev-secret-key-change-in-production', 'your-secret-key-change-in-production', 'change-me-to-a-random-secret-key'):
+# Keys that ship in this repository's examples and templates. Anyone can read
+# them, so a session cookie signed with one can be forged.
+KNOWN_DEFAULT_SECRET_KEYS = frozenset({
+    '',
+    'dev-secret-key-change-in-production',
+    'your-secret-key-change-in-production',
+    'change-me-to-a-random-secret-key',
+    'change-me-to-a-random-string',
+    'your-secret-key',
+    'your-generated-secret-key-here',
+})
+
+
+def resolve_secret_key(environ):
+    """Return SECRET_KEY, or else the contents of the file SECRET_KEY_FILE names.
+
+    SECRET_KEY_FILE is for Docker secrets (/run/secrets/...). It is used when
+    SECRET_KEY is unset, blank or a published example, because
+    docker-compose.yml fills in an example whenever SECRET_KEY is not set.
+    A file that is set but cannot be read stops the app everywhere, since
+    that is always a deployment mistake; its contents are never logged.
+    """
+    path = environ.get('SECRET_KEY_FILE')
+    if path and (environ.get('SECRET_KEY') or '').strip() in KNOWN_DEFAULT_SECRET_KEYS:
+        try:
+            with open(path, encoding='utf-8') as secret_file:
+                return secret_file.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise RuntimeError(
+                f'SECRET_KEY_FILE is set to {path!r}, but that file could not be '
+                f'read ({exc.__class__.__name__}). Refusing to start.'
+            ) from None
+    return environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
+
+
+def check_secret_key(secret_key, environ):
+    """Refuse a known default SECRET_KEY under gunicorn; warn otherwise.
+
+    gunicorn (how the Docker image serves the app) sets SERVER_SOFTWARE
+    before loading it. Tests, `flask db` commands and `python app.py` for
+    local development do not, and keep the warning.
+    """
+    if (secret_key or '').strip() not in KNOWN_DEFAULT_SECRET_KEYS:
+        return
+    how_to_fix = (
+        '    Generate a key:  python3 -c "import secrets; print(secrets.token_hex(32))"\n'
+        '                     (or: openssl rand -hex 32)\n'
+        '    Then set it as SECRET_KEY: in .env for Docker Compose, or in the\n'
+        '    container settings on Unraid (or put it in the file SECRET_KEY_FILE\n'
+        '    names, for Docker secrets). Changing it signs everyone out once.'
+    )
+    if environ.get('SERVER_SOFTWARE', '').startswith('gunicorn'):
+        raise RuntimeError(
+            'SECRET_KEY is unset or a published default, so anyone could forge a '
+            'login session. Refusing to start.\n' + how_to_fix
+        )
     import logging
     logging.warning(
         '*** WARNING: Using default SECRET_KEY. This is insecure for production! ***\n'
-        '    Generate a key:  python3 -c "import secrets; print(secrets.token_hex(32))"\n'
-        '    Then set it:     Copy .env.example to .env and update SECRET_KEY'
+        + how_to_fix
     )
+
+
+app.config['SECRET_KEY'] = resolve_secret_key(os.environ)
+check_secret_key(app.config['SECRET_KEY'], os.environ)
 
 # Behind a reverse proxy, request.remote_addr is the proxy's address for every
 # visitor, which collapses each rate-limit bucket into a single global one — ten
