@@ -70,16 +70,26 @@ The template and the Option B container use the pre-built image `ghcr.io/thegspi
 
 Pulling a new image does **not** migrate the database. The app adds missing tables when it starts, but it does not add new columns to existing ones, so a version that needs a migration can fail with `no such column`. Update from the Unraid terminal instead of clicking **Apply update** on its own. These steps assume the container is named `wedding-organizer` and its data is at `/mnt/user/appdata/wedding-organizer`; use your own name and **App Data** path.
 
-Set `DB` to the database file name. It is `wedding_organizer.db` unless you set `DATABASE_URL` on the container to `sqlite:///<name>.db`, in which case it is `<name>.db`. If `DATABASE_URL` is anything else (an absolute path, or not SQLite), these steps do not apply. The commands pass `DATABASE_URL` explicitly, so the migration always works on the file that was just backed up. Each step runs only if the one before it succeeded:
+Set `DB` to the database file name. It is `wedding_organizer.db` unless you set `DATABASE_URL` on the container to `sqlite:///<name>.db`, in which case it is `<name>.db`. If `DATABASE_URL` is anything else (an absolute path, or not SQLite), these steps do not apply. The commands pass `DATABASE_URL` explicitly, so the migration always works on the file that was just backed up. Each step runs only if the one before it succeeded.
+
+After the container stops, a one-off container opens the database with SQLite before anything copies it. If the app was killed in the middle of a write, SQLite left a `-journal` (or `-wal`) file beside the database, and the database file alone is then not your data: a copy of it can be damaged or hold a half-finished change. Opening it with SQLite rolls that unfinished change back and removes the journal, so the file alone is the whole database and the backup is consistent. The nightly auto-update script does the same step.
 
 ```bash
 IMAGE=ghcr.io/thegspiro/the-open-source-wedding-planner:latest
 DATA=/mnt/user/appdata/wedding-organizer
 DB=wedding_organizer.db
 BACKUP="$DATA/$DB.pre-update-$(date +%Y%m%d_%H%M%S)"
+SETTLE='import sqlite3, sys
+c = sqlite3.connect(sys.argv[1], isolation_level=None)
+c.execute("BEGIN IMMEDIATE")
+c.execute("ROLLBACK")
+c.close()'
 
 docker pull "$IMAGE" &&
 docker stop wedding-organizer &&
+[ -f "$DATA/$DB" ] &&
+docker run --rm -v "$DATA:/app/instance" "$IMAGE" python -c "$SETTLE" "/app/instance/$DB" &&
+[ ! -e "$DATA/$DB-wal" ] &&
 cp "$DATA/$DB" "$BACKUP" && cmp -s "$DATA/$DB" "$BACKUP" &&
 echo "Backup verified: $BACKUP" &&
 docker run --rm -v "$DATA:/app/instance" -e DATABASE_URL="sqlite:///$DB" \
@@ -96,7 +106,7 @@ If it ends with `Migrated`, go to the **Docker** tab, click the container's icon
 
 If it ends with `STOPPED`, do not start the new version:
 
-- If the output never printed `Backup verified`, the database was not changed. Start the container again as it was.
+- If the output never printed `Backup verified`, nothing was migrated. The SQLite step may have rolled back a change the app had not finished writing, which SQLite would also do the next time the app opened the database. Start the container again as it was. If the database file is missing (check `DB` and the **App Data** path) or SQLite printed an error, fix that before trying again.
 - If it did, a migration step failed. Run `cp "$BACKUP" "$DATA/$DB"` in the same terminal to put the verified backup back. Then edit the container, set **Repository** to the `sha-<commit>` tag you were running before, and apply.
 
 [Why the baseline step](../INSTALL.md#updating) is needed is explained in INSTALL.md.
