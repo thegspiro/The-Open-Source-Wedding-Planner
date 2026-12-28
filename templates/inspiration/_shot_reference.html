@@ -8,7 +8,7 @@
     <div class="shot-reference-body">
         <strong>{{ idea.title }}</strong>
         {% if idea.link_url %}
-        <a href="{{ idea.link_url }}" target="_blank" rel="noopener noreferrer nofollow">Open link</a>
+        <a href="{{ idea.link_url }}" class="idea-open-link" target="_blank" rel="noopener noreferrer nofollow">Open link</a>
         {% endif %}
         <span class="text-muted">({{ idea_host }})</span>
     </div>
