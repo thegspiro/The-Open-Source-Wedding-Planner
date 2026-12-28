@@ -465,4 +465,4 @@ Images are loaded by your own browser directly from the other site. The server n
 ### Printouts and export
 - The printable photography shot list and its PDF show reference links as text, never pictures.
 - The shot list CSV keeps its existing columns and adds a trailing `Reference links` column.
-- The wedding JSON export includes `inspiration_ideas`. Tasks, photo shots, vendors and ideas now carry an `id` so idea links to them survive an import. Older export files without these ids still import; ideas whose task, shot or vendor id isn't in the file are imported with that link cleared. Ideas keep their saved dates, so module previews stay in the same order.
+- The wedding JSON export includes `inspiration_ideas`. Tasks, photo shots, vendors and ideas now carry an `id` so idea links to them survive an import. Older export files without these ids still import; ideas whose task, shot or vendor id isn't in the file are imported with that link cleared. Ideas keep their saved dates, so module previews stay in the same order. Control characters in an imported idea's title, such as tabs or line breaks, are replaced with spaces.

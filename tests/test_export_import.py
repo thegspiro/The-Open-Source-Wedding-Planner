@@ -725,3 +725,47 @@ class TestInspirationExportImport:
         with app.app_context():
             titles = [i.title for i in InspirationIdea.query.filter_by(wedding_id=empty_target)]
             assert titles == ["Kept"]
+
+    def test_import_replaces_control_characters_in_idea_titles(self, app, populated_client,
+                                                               empty_target):
+        """The idea form refuses control characters in a title. An import
+        replaces each run of them with a space instead, so the idea can still
+        be edited without touching its title."""
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": "Lace\tveil\r\nback", "link_url": "https://example.com/a",
+                 "area": "attire"},
+                {"title": "\x00Gold\x7farch\x1b", "link_url": "https://example.com/b"},
+                {"title": "\x01\x02 \x03", "link_url": "https://example.com/c"},
+            ],
+        }
+        body = upload(client, empty_target, payload).get_data(as_text=True)
+        assert "1 idea could not be imported" in body
+        with app.app_context():
+            ideas = {i.title: i for i in InspirationIdea.query.filter_by(wedding_id=empty_target)}
+            assert set(ideas) == {"Lace veil back", "Gold arch"}
+            idea_id = ideas["Lace veil back"].id
+        resp = client.post(f"/wedding/{empty_target}/inspiration/{idea_id}/edit", data={
+            "title": "Lace veil back", "link_url": "https://example.com/a",
+            "area": "attire", "notes": "Edited after import",
+        })
+        assert resp.status_code == 302
+        with app.app_context():
+            idea = db.session.get(InspirationIdea, idea_id)
+            assert idea.notes == "Edited after import"
+
+    def test_import_cleans_control_characters_before_the_length_limit(
+            self, app, populated_client, empty_target):
+        client, _ = populated_client
+        payload = {
+            "export_version": "1.0",
+            "inspiration_ideas": [
+                {"title": "A" * 100 + "\x00" * 50 + "B" * 150, "link_url": "https://example.com/a"},
+            ],
+        }
+        upload(client, empty_target, payload)
+        with app.app_context():
+            idea = InspirationIdea.query.filter_by(wedding_id=empty_target).one()
+            assert idea.title == "A" * 100 + " " + "B" * 99

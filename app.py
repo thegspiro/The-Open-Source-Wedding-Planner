@@ -3295,6 +3295,14 @@ def _has_control_chars(text):
     return any(ord(c) < 32 or ord(c) == 127 for c in text)
 
 
+_CONTROL_RUN = re.compile(r'[\x00-\x1f\x7f]+')
+
+
+def _replace_control_chars(text):
+    """Replace each run of control characters with one space."""
+    return _CONTROL_RUN.sub(' ', text)
+
+
 def _parse_idea_form(form, wedding_id):
     """Clean the idea form. Returns (values, errors); nothing is saved here.
 
@@ -7476,7 +7484,9 @@ def import_wedding_json(wedding_id):
                     except ValueError:
                         urls[field] = ''
                 raw_title = idea_data.get('title')
-                title = sanitize_string(raw_title, max_length=200) if isinstance(raw_title, str) else ''
+                # The idea form refuses control characters in a title; a file
+                # can't be corrected and resent, so replace them with spaces.
+                title = sanitize_string(_replace_control_chars(raw_title), max_length=200) if isinstance(raw_title, str) else ''
                 if not title or not (urls['link_url'] or urls['image_url']):
                     ideas_skipped += 1
                     continue
