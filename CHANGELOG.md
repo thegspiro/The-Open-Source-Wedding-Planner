@@ -16,6 +16,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
 
 ### Security
+- **CI dependency audit** ignores Pillow advisory GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) until Pillow releases a fix. It is a crash in `ImageMath`, which neither the app nor WeasyPrint (the only thing that installs Pillow) uses. The audit had failed on every run since 2026-12-22, which also kept the GHCR image from being published
 - Ideas accept only `http`/`https` links (image addresses must be `https`), with no credentials, whitespace or more than 2000 characters
 - Images load in the visitor's browser; the server never fetches them. Only pages that show ideas relax the CSP to `img-src 'self' data: https:`
 - **The app refuses to start under gunicorn (the Docker image) when `SECRET_KEY` is unset or one of the keys published in this repository** (`.env.example`, `docker-compose.yml`'s fallback, the Unraid template's old `change-me-to-a-random-string`, the built-in development key, and the placeholders in the Swarm and Kubernetes guides). Anyone can read those keys, so sessions signed with them could be forged. `python app.py`, `flask db` commands and tests still only warn
