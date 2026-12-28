@@ -2810,6 +2810,17 @@ footer p { margin: 0; }
 .idea-notes { font-size: 0.9rem; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
 .idea-links { list-style: none; padding: 0; margin: 0 0 0.5rem; font-size: 0.85rem; }
 .idea-source { font-size: 0.85rem; overflow-wrap: anywhere; }
+/* "Open link" on idea cards and shot references. Underlined so it reads as a
+   link without relying on colour; visited links keep the theme colour. */
+.idea-open-link,
+.idea-open-link:visited {
+    color: var(--color-primary-dark);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--color-primary-light);
+    text-underline-offset: 0.2em;
+}
+.idea-open-link:hover { text-decoration-color: currentColor; }
 .idea-actions { padding: 0 1.25rem 1rem; margin-top: 0.5rem; flex-wrap: wrap; gap: 0.4rem; }
 .shot-references {
     margin-top: 0.75rem;

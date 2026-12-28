@@ -243,6 +243,7 @@ def test_shot_list_shows_reference_image(populated_client):
     add_href = re.search(r'href="([^"]*shot_id=%d[^"]*)"' % shot_id, body)
     assert add_href and "return_to=photos_view" in unescape(add_href.group(1))
     assert f"/photos/{shot_id}/references/{populated['idea_ids'][0]}/detach" in body
+    assert re.search(r'<a href="https://pin\.it/abc123" class="idea-open-link"', body)
 
 
 def test_attach_select_lists_only_unattached_photography_ideas(app, populated_client):

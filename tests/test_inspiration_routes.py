@@ -427,6 +427,7 @@ class TestBoard:
                    link_url="https://www.pinterest.com/pin/999/")
         body = client.get(f"/wedding/{wid}/inspiration").get_data(as_text=True)
         assert 'rel="noopener noreferrer nofollow"' in body
+        assert re.search(r'<a href="https://www\.pinterest\.com/pin/999/" class="idea-open-link"', body)
         assert 'referrerpolicy="no-referrer"' in body
         assert "pinterest.com" in body
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
