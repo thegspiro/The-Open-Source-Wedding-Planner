@@ -96,9 +96,15 @@ jobs:
           pip install pip-audit
 
       - name: Audit dependencies for known vulnerabilities
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): a crash in Pillow's ImageMath
+        # integer divide/modulo on a crafted mode-I image. Pillow comes in only
+        # through WeasyPrint, and neither the app nor WeasyPrint uses ImageMath.
+        # No fixed Pillow release exists yet (13.0.0 is the latest). Remove this
+        # ignore once one does, and upgrade Pillow.
         run: |
           pip-audit -r requirements.txt \
-            --progress-spinner off
+            --progress-spinner off \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   test:
     name: Tests
