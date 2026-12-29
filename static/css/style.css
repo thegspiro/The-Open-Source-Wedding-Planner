@@ -48,7 +48,7 @@
    ============================================ */
 [data-theme="sage"] {
     --color-primary: #7a9e7e;
-    --color-primary-dark: #5f8263;
+    --color-primary-dark: #56765a;
     --color-primary-light: #a3c4a7;
     --color-primary-bg: #f0f5f1;
     --color-accent: #b5a67d;
@@ -60,7 +60,7 @@
    ============================================ */
 [data-theme="ocean"] {
     --color-primary: #5b8fa8;
-    --color-primary-dark: #487a91;
+    --color-primary-dark: #45748a;
     --color-primary-light: #8ab8ce;
     --color-primary-bg: #eef5f8;
     --color-accent: #c49a6c;
