@@ -71,6 +71,8 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Downloads** work when names contain non-Latin letters, quotes or slashes
 - **Calendar export** (`.ics`) follows the standard: all-day events, escaped text, stable ids
 - **CSV imports** accept rows with missing or extra cells
+- **Music and gifts** pages list songs and gifts whose moment or event isn't a standard one (from an import) under Other
+- **Embedded registry**: an item wanted several times stays listed until all of them are bought
 - **Honeymoon packing list**, the **stationery checklist** ticks and **hair and makeup on personal timelines** are shown; a new vendor's website is saved; activity log entries for guest groups and tables are saved
 - An inventory item or timeline participant can no longer be linked to a bin or person of another wedding
 - The error page appears after a database error instead of failing itself

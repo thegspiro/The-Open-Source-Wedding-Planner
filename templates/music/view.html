@@ -29,6 +29,8 @@
 
 {% for moment_key, moment_label in moments.items() %}
     {% set moment_songs = songs|selectattr('moment', 'equalto', moment_key)|list %}
+    {# Imported songs can carry another moment, or none. #}
+    {% if moment_key == 'other' %}{% set moment_songs = moment_songs + songs|rejectattr('moment', 'in', moments.keys()|list)|list %}{% endif %}
     {% if moment_songs %}
     <div class="module-section">
         <h2>{{ moment_label }}</h2>

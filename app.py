@@ -4268,7 +4268,8 @@ def gifts_view(wedding_id):
     shower_gifts = [g for g in gifts if g.event == 'shower']
     wedding_gifts = [g for g in gifts if g.event == 'wedding']
     engagement_gifts = [g for g in gifts if g.event == 'engagement']
-    other_gifts = [g for g in gifts if g.event == 'other']
+    # Includes imported gifts whose event is none of the above.
+    other_gifts = [g for g in gifts if g.event not in ('shower', 'wedding', 'engagement')]
     thank_yous_pending = sum(1 for g in gifts if not g.thank_you_sent)
     total_value = sum(g.estimated_value or 0 for g in gifts)
     stats = {
