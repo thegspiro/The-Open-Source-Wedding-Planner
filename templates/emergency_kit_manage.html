@@ -79,6 +79,7 @@
             {{ items|selectattr('packed')|list|length }} packed
         </span>
     </h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -90,7 +91,7 @@
         </thead>
         <tbody>
             {% for item in items %}
-            <tr id="kit-row-{{ item.id }}" style="{% if item.packed %}opacity: 0.6;{% endif %}">
+            <tr id="kit-row-{{ item.id }}" style="{% if item.packed %}opacity: 0.9;{% endif %}">
                 <td>
                     <form method="POST" action="{{ url_for('emergency_kit_toggle', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline toggle-form">
                         <button type="submit" class="btn-small {% if item.packed %}btn-primary{% else %}btn-secondary{% endif %}" style="min-width: 40px;">
@@ -128,6 +129,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endif %}
 {% endfor %}
@@ -182,7 +184,7 @@ document.querySelectorAll('.toggle-form').forEach(function(form) {
                 btn.classList.remove('btn-secondary');
                 btn.classList.add('btn-primary');
                 btn.innerHTML = '&#10003;';
-                row.style.opacity = '0.6';
+                row.style.opacity = '0.9';
                 var nameCell = row.children[1];
                 nameCell.style.textDecoration = 'line-through';
             } else {

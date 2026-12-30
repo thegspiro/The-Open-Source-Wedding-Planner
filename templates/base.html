@@ -11,7 +11,7 @@
     <script src="{{ url_for('static', filename='js/tabs.js') }}" defer></script>
 </head>
 <body data-theme="{{ user_theme }}" data-mode="{{ 'dark' if user_dark_mode else 'light' }}">
-    <nav class="navbar">
+    <nav class="navbar{% if wedding %} navbar-wedding{% endif %}">
         <div class="container">
             <div class="navbar-top-row">
                 <a href="{{ url_for('index') }}" class="logo">Wedding Organizer</a>

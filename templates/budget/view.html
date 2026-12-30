@@ -68,6 +68,7 @@
                 <div class="stat-small">Expenses: ${{ "{:,.0f}".format(stats.estimated) }} estimated &middot; ${{ "{:,.0f}".format(stats.actual) }} actual &middot; ${{ "{:,.0f}".format(stats.paid) }} paid</div>
             </div>
             {% if expenses %}
+            <div class="table-scroll">
             <table class="data-table">
                 <thead>
                     <tr>
@@ -103,6 +104,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
             {% else %}
             <p class="empty-message">No expenses added yet. Use the form to add your first expense.</p>
             {% endif %}
@@ -111,6 +113,7 @@
             <h3 style="font-family: var(--font-heading); margin-top: 1.5rem; margin-bottom: 0.75rem; font-size: 1.05rem; color: var(--color-text);">Costs from Other Modules</h3>
             <p class="form-help" style="margin-bottom: 0.75rem;">These costs are pulled automatically from other planning modules.</p>
             <div class="stat-small" style="margin-bottom: 0.75rem;">Module costs: ${{ "{:,.0f}".format(stats.module_total_cost) }} total &middot; ${{ "{:,.0f}".format(stats.module_total_paid) }} paid</div>
+            <div class="table-scroll">
             <table class="data-table">
                 <thead>
                     <tr><th>Source</th><th>Item</th><th>Cost</th><th>Paid</th><th></th></tr>
@@ -127,6 +130,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
             {% endif %}
         </div>
 
@@ -217,6 +221,7 @@
     {% endif %}
 
     {% if category_limits %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Category</th><th>Limit</th><th>Spent</th><th>Status</th><th></th></tr>
@@ -246,6 +251,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No category limits set yet.</p>
     {% endif %}
@@ -291,6 +297,7 @@
 <div class="tab-panel" id="hidden-tab" role="tabpanel" aria-labelledby="budget-hidden-tab" hidden data-print-title="Hidden Cost Reminders">
     <p class="form-help" style="margin-bottom: 1.25rem;">These are costs that couples commonly forget to budget for. Click "Add to Budget" to add any item as an expense line.</p>
     {% if hidden_cost_suggestions %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Hidden Cost</th><th>Category</th><th>Why It Matters</th><th>Typical Cost</th><th></th></tr>
@@ -315,6 +322,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <h2>All Covered!</h2>

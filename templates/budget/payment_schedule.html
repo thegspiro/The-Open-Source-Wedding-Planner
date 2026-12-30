@@ -10,6 +10,7 @@
 <div class="module-section">
     <h2>Upcoming Expense Payments</h2>
     {% if upcoming %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -23,7 +24,7 @@
         <tbody>
             {% for expense in upcoming %}
             {% set is_overdue = expense.payment_due_date < today if today is defined else false %}
-            <tr{% if is_overdue %} class="overdue-row" style="background-color: #fff0f0;"{% endif %}>
+            <tr{% if is_overdue %} class="overdue-row" style="background-color: var(--color-danger-bg);"{% endif %}>
                 <td>
                     {{ expense.payment_due_date.strftime('%b %d, %Y') }}
                     {% if is_overdue %}
@@ -50,6 +51,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No upcoming expense payments scheduled. Add payment due dates to your budget expenses to see them here.</p>
     {% endif %}
@@ -58,6 +60,7 @@
 <div class="module-section">
     <h2>Vendor Payments</h2>
     {% if vendor_payments %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -71,7 +74,7 @@
         <tbody>
             {% for vendor in vendor_payments %}
             {% set is_overdue = vendor.final_payment_date < today if today is defined else false %}
-            <tr{% if is_overdue %} class="overdue-row" style="background-color: #fff0f0;"{% endif %}>
+            <tr{% if is_overdue %} class="overdue-row" style="background-color: var(--color-danger-bg);"{% endif %}>
                 <td>
                     {{ vendor.final_payment_date.strftime('%b %d, %Y') }}
                     {% if is_overdue %}
@@ -102,6 +105,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No vendor payments scheduled. Add final payment dates to your vendors to see them here.</p>
     {% endif %}

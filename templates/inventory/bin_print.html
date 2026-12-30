@@ -14,14 +14,14 @@
         .check { width: 28px; text-align: center; }
         .check-box { display: inline-block; width: 16px; height: 16px; border: 2px solid #333; border-radius: 3px; }
         .qty { width: 40px; text-align: center; }
-        .notes { color: #888; font-size: 0.82rem; font-style: italic; }
-        .footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.82rem; color: #999; display: flex; justify-content: space-between; }
+        .notes { color: #666; font-size: 0.82rem; font-style: italic; }
+        .footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.82rem; color: #666; display: flex; justify-content: space-between; }
         @media print { body { margin: 0.5in; } .no-print { display: none; } }
     </style>
 </head>
 <body>
     <div class="no-print" style="margin-bottom: 1rem;">
-        <button onclick="window.print()" style="padding: 0.5rem 1.5rem; font-size: 0.9rem; cursor: pointer; background: #b76e79; color: #fff; border: none; border-radius: 6px;">Print Checklist</button>
+        <button onclick="window.print()" style="padding: 0.5rem 1.5rem; font-size: 0.9rem; cursor: pointer; background: #9c5563; color: #fff; border: none; border-radius: 6px;">Print Checklist</button>
         <a href="{{ url_for('inventory_bin_view', wedding_id=wedding.id, bin_id=bin.id) }}" style="margin-left: 0.5rem; color: #666;">Back to Bin</a>
     </div>
 

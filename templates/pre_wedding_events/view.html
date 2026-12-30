@@ -14,11 +14,11 @@
     <div class="dashboard-card">
         <span class="category-badge">{{ event.event_type|replace('_', ' ')|title }}</span>
         {% if event.status == 'completed' %}
-        <span class="category-badge" style="background: var(--color-success); color: white;">Completed</span>
+        <span class="category-badge" style="background: var(--color-success); color: var(--color-on-primary);">Completed</span>
         {% elif event.status == 'confirmed' %}
-        <span class="category-badge" style="background: var(--color-info); color: white;">Confirmed</span>
+        <span class="category-badge" style="background: var(--color-info); color: var(--color-on-primary);">Confirmed</span>
         {% elif event.status == 'cancelled' %}
-        <span class="category-badge" style="background: var(--color-danger); color: white;">Cancelled</span>
+        <span class="category-badge" style="background: var(--color-danger); color: var(--color-on-primary);">Cancelled</span>
         {% endif %}
         <h3>{{ event.name }}</h3>
         <div class="info-grid">

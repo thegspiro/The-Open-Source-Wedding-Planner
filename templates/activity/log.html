@@ -9,6 +9,7 @@
 </div>
 
 {% if logs %}
+<div class="table-scroll">
 <table class="data-table">
     <thead>
         <tr>
@@ -43,6 +44,7 @@
         {% endfor %}
     </tbody>
 </table>
+</div>
 
 <div class="pagination">
     {% if page > 1 %}
@@ -69,16 +71,16 @@
     display: inline-block;
 }
 .action-created {
-    background: #e8f5e9;
-    color: #2e7d32;
+    background: var(--color-success-bg);
+    color: var(--color-success);
 }
 .action-updated {
-    background: #e3f2fd;
-    color: #1565c0;
+    background: var(--color-info-bg);
+    color: var(--color-info);
 }
 .action-deleted {
-    background: #ffebee;
-    color: #c62828;
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
 }
 .pagination {
     display: flex;
@@ -89,7 +91,7 @@
     padding: 1rem 0;
 }
 .pagination-info {
-    color: #666;
+    color: var(--color-text-light);
     font-size: 0.9rem;
 }
 </style>

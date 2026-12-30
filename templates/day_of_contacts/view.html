@@ -42,6 +42,7 @@
 {% if contact_list %}
 <div class="module-section">
     <h3>{{ section_label }} ({{ contact_list|length }})</h3>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Name</th><th>Role</th><th>Phone</th><th>Arrival</th><th>Location</th><th></th></tr>
@@ -63,6 +64,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endif %}
 {% endmacro %}
@@ -93,7 +95,7 @@
             </button>
         </form>
         <div style="flex: 1;">
-            <strong {% if t.completed %}style="text-decoration: line-through; opacity: 0.6;"{% endif %}>{{ t.task }}</strong>
+            <strong {% if t.completed %}style="text-decoration: line-through; opacity: 0.85;"{% endif %}>{{ t.task }}</strong>
             {% if t.assigned_to %}<br><small>Assigned to: {{ t.assigned_to }}</small>{% endif %}
             {% if t.timing %}<small> | {{ t.timing }}</small>{% endif %}
         </div>

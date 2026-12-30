@@ -85,7 +85,7 @@
 
 .back-link {
     display: inline-block;
-    color: #e91e63;
+    color: var(--color-primary);
     text-decoration: none;
     margin-bottom: 1rem;
     font-weight: 500;
@@ -96,18 +96,18 @@
 }
 
 .onboarding-header h1 {
-    color: #e91e63;
+    color: var(--color-primary);
     font-size: 2.5rem;
     margin-bottom: 0.5rem;
 }
 
 .subtitle {
     font-size: 1.2rem;
-    color: #666;
+    color: var(--color-text-light);
 }
 
 .question-card {
-    background: white;
+    background: var(--color-bg-card);
     border-radius: 12px;
     padding: 3rem;
     box-shadow: 0 4px 12px rgba(0,0,0,0.1);
@@ -116,8 +116,8 @@
 
 .question-number {
     display: inline-block;
-    background: #fff3f8;
-    color: #e91e63;
+    background: var(--color-primary-bg);
+    color: var(--color-primary);
     padding: 0.3rem 1rem;
     border-radius: 20px;
     font-size: 0.9rem;
@@ -126,13 +126,13 @@
 }
 
 .question-card h2 {
-    color: #333;
+    color: var(--color-text);
     font-size: 1.8rem;
     margin-bottom: 0.5rem;
 }
 
 .question-help {
-    color: #666;
+    color: var(--color-text-light);
     font-size: 1.1rem;
     margin-bottom: 2rem;
 }
@@ -155,8 +155,8 @@
 }
 
 .choice-content {
-    background: #f9f9f9;
-    border: 3px solid #e0e0e0;
+    background: var(--color-bg);
+    border: 3px solid var(--color-border);
     border-radius: 12px;
     padding: 2rem 1.5rem;
     text-align: center;
@@ -165,8 +165,8 @@
 }
 
 .choice-card input[type="radio"]:checked + .choice-content {
-    background: #fff3f8;
-    border-color: #e91e63;
+    background: var(--color-primary-bg);
+    border-color: var(--color-primary);
     transform: scale(1.05);
 }
 
@@ -176,19 +176,19 @@
 }
 
 .choice-content h3 {
-    color: #333;
+    color: var(--color-text);
     font-size: 1.2rem;
     margin-bottom: 0.5rem;
 }
 
 .choice-content p {
-    color: #666;
+    color: var(--color-text-light);
     font-size: 0.95rem;
     margin-bottom: 0.5rem;
 }
 
 .choice-content small {
-    color: #999;
+    color: var(--color-text-muted);
     font-size: 0.85rem;
 }
 
@@ -200,7 +200,7 @@
 .skip-section {
     text-align: center;
     padding: 2rem;
-    color: #999;
+    color: var(--color-text-muted);
 }
 
 .skip-section p {

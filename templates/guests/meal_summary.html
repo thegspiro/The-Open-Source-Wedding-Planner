@@ -26,6 +26,7 @@
 <div class="module-section">
     <h2>Meal Choices</h2>
     {% if meal_counts %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -42,6 +43,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <p>No meal selections have been recorded yet.</p>
@@ -52,6 +54,7 @@
 <div class="module-section">
     <h2>Dietary Restrictions</h2>
     {% if dietary_counts %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -68,6 +71,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <p>No dietary restrictions have been reported.</p>

@@ -73,14 +73,14 @@
 
 <style>
 .page-subtitle {
-    color: #666;
+    color: var(--color-text-light);
     margin-bottom: 1.5rem;
     font-size: 1.05rem;
 }
 
 .included-summary {
-    background: #e8f5e9;
-    border-left: 4px solid #4caf50;
+    background: var(--color-success-bg);
+    border-left: 4px solid var(--color-success);
     padding: 0.75rem 1rem;
     border-radius: 4px;
     margin-bottom: 1.5rem;
@@ -95,20 +95,20 @@
 }
 
 .element-card {
-    background: white;
-    border: 2px solid #e0e0e0;
+    background: var(--color-bg-card);
+    border: 2px solid var(--color-border);
     border-radius: 10px;
     padding: 1.5rem;
     transition: border-color 0.2s;
 }
 
 .element-card:hover {
-    border-color: #ccc;
+    border-color: var(--color-border);
 }
 
 .element-card.element-included {
-    border-color: #4caf50;
-    background: #fafff9;
+    border-color: var(--color-success);
+    background: var(--color-success-bg);
 }
 
 .element-header {
@@ -125,8 +125,8 @@
 }
 
 .badge-included {
-    background: #4caf50;
-    color: white;
+    background: var(--color-success);
+    color: var(--color-on-primary);
     font-size: 0.75rem;
     padding: 0.2rem 0.6rem;
     border-radius: 12px;
@@ -135,7 +135,7 @@
 }
 
 .element-origin {
-    color: #888;
+    color: var(--color-text-muted);
     font-style: italic;
     font-size: 0.9rem;
 }
@@ -143,7 +143,7 @@
 .element-actions {
     margin-top: 1rem;
     padding-top: 0.75rem;
-    border-top: 1px solid #eee;
+    border-top: 1px solid var(--color-border);
 }
 
 .inline-form {
@@ -160,11 +160,11 @@
 }
 
 .btn-danger {
-    color: #e53935;
+    color: var(--color-danger);
 }
 
 .btn-danger:hover {
-    background: #ffebee;
+    background: var(--color-danger-bg);
 }
 
 details {

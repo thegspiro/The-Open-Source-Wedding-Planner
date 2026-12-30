@@ -44,7 +44,7 @@
             color: var(--primary); letter-spacing: 2px; margin-bottom: 4px;
         }
         .print-header .wedding-date {
-            font-size: 12px; color: #999; letter-spacing: 1px; text-transform: uppercase;
+            font-size: 12px; color: #666; letter-spacing: 1px; text-transform: uppercase;
         }
 
         /* Summary cards */
@@ -74,12 +74,12 @@
             font-size: 9px;
             text-transform: uppercase;
             letter-spacing: 1px;
-            color: #999;
+            color: #666;
             margin-top: 2px;
         }
 
         .over-budget { color: #c0392b !important; }
-        .under-budget { color: #27ae60 !important; }
+        .under-budget { color: #1e7b45 !important; }
 
         /* Expense table */
         .expense-table {
@@ -113,8 +113,8 @@
 
         .amount-cell { text-align: right; font-family: monospace; }
 
-        .status-paid { color: #27ae60; font-weight: 600; font-size: 10px; }
-        .status-partial { color: #f39c12; font-size: 10px; }
+        .status-paid { color: #1e7b45; font-weight: 600; font-size: 10px; }
+        .status-partial { color: #8a5a00; font-size: 10px; }
         .status-unpaid { color: #c0392b; font-size: 10px; }
 
         .totals-row td {
@@ -125,12 +125,12 @@
         }
 
         .footer-note {
-            text-align: center; font-size: 10px; color: #ccc; margin-top: 30px;
+            text-align: center; font-size: 10px; color: #666; margin-top: 30px;
             padding-top: 12px; border-top: 1px solid var(--secondary); letter-spacing: 0.5px;
         }
 
         .empty-message {
-            text-align: center; color: #999; font-style: italic; padding: 30px 20px;
+            text-align: center; color: #666; font-style: italic; padding: 30px 20px;
         }
 
         @page { size: letter; margin: 0.6in 0.5in; }
@@ -177,7 +177,7 @@
         <div class="monogram">{{ wedding.branding.monogram_text }}</div>
         {% endif %}
         <h1>Budget Summary</h1>
-        <div style="font-family: var(--heading-font); font-size: 14px; color: #777; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
+        <div style="font-family: var(--heading-font); font-size: 14px; color: #666; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
         {% if wedding.wedding_date %}
         <div class="wedding-date">{{ wedding.wedding_date.strftime('%A, %B %d, %Y') }}</div>
         {% endif %}
@@ -254,7 +254,7 @@
                     {% endif %}
                 </td>
                 <td>{{ expense.payment_due_date.strftime('%m/%d/%Y') if expense.payment_due_date else '' }}</td>
-                <td style="font-size: 11px; color: #777;">{{ expense.covered_by or '' }}</td>
+                <td style="font-size: 11px; color: #666;">{{ expense.covered_by or '' }}</td>
             </tr>
             {% endfor %}
             <tr class="totals-row">

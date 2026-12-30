@@ -21,14 +21,14 @@
         }
         h2 {
             font-size: 1.15rem;
-            color: {% if wedding.branding and wedding.branding.secondary_color %}{{ wedding.branding.secondary_color }}{% else %}#8b6f5e{% endif %};
+            color: #3d3530;
             margin: 1.25rem 0 0.75rem;
             padding-bottom: 0.25rem;
-            border-bottom: 1px solid #e8e4e0;
+            border-bottom: 2px solid {% if wedding.branding and wedding.branding.secondary_color %}{{ wedding.branding.secondary_color }}{% else %}#e8e4e0{% endif %};
         }
         .subtitle {
             text-align: center;
-            color: #8b7f76;
+            color: #6f655d;
             font-size: 1rem;
             margin-bottom: 1.5rem;
         }
@@ -56,7 +56,7 @@
             font-weight: 600;
         }
         a { color: {% if wedding.branding and wedding.branding.accent_color %}{{ wedding.branding.accent_color }}{% else %}#c9956b{% endif %}; }
-        .empty { text-align: center; color: #8b7f76; padding: 2rem 1rem; font-style: italic; }
+        .empty { text-align: center; color: #6f655d; padding: 2rem 1rem; font-style: italic; }
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
         @media (max-width: 500px) { body { padding: 1rem; } .grid { grid-template-columns: 1fr; } }
     </style>

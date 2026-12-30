@@ -38,7 +38,7 @@
             </button>
         </form>
         <div style="flex: 1;">
-            <span {% if task.completed %}style="text-decoration: line-through; opacity: 0.6;"{% endif %}>{{ task.task_name }}</span>
+            <span {% if task.completed %}style="text-decoration: line-through; opacity: 0.85;"{% endif %}>{{ task.task_name }}</span>
             {% if task.reference_number %}<br><small>Ref: {{ task.reference_number }}</small>{% endif %}
             {% if task.completed_date %}<small> | Completed: {{ task.completed_date.strftime('%b %d, %Y') }}</small>{% endif %}
             {% if task.notes %}<br><small class="expense-note">{{ task.notes }}</small>{% endif %}

@@ -8,13 +8,13 @@
     </div>
 
     <div class="form-container" style="padding: 1.5rem;">
-        <p style="color: #666; margin-bottom: 1rem;">
+        <p style="color: var(--color-text-light); margin-bottom: 1rem;">
             This will send each accepted guest an email with their table assignment, meal choice,
             and a personalized check-in link. When they click the link, a cookie is set so they're
             automatically recognized when scanning the venue QR code.
         </p>
 
-        <div style="background: #e3f2fd; border-radius: 8px; padding: 1rem; margin-bottom: 1.5rem;">
+        <div style="background: var(--color-info-bg); border-radius: 8px; padding: 1rem; margin-bottom: 1.5rem;">
             <strong>{{ eligible_guests|length }}</strong> guests will receive this email
             (accepted RSVP with an email address on file).
         </div>
@@ -28,10 +28,10 @@
             </div>
 
             <details style="margin-bottom: 1.5rem;">
-                <summary style="cursor: pointer; color: #666;">Preview recipients ({{ eligible_guests|length }})</summary>
+                <summary style="cursor: pointer; color: var(--color-text-light);">Preview recipients ({{ eligible_guests|length }})</summary>
                 <ul style="margin-top: 0.5rem; max-height: 300px; overflow-y: auto;">
                     {% for guest in eligible_guests %}
-                    <li style="padding: 0.25rem 0; color: #555;">
+                    <li style="padding: 0.25rem 0; color: var(--color-text-light);">
                         {{ guest.name }} &mdash; {{ guest.email }}
                         {% if guest.seating_table %} &mdash; {{ guest.seating_table.table_name or 'Table ' + guest.seating_table.table_number }}{% endif %}
                     </li>
@@ -44,7 +44,7 @@
             </button>
         </form>
         {% else %}
-        <p style="color: #999;">No eligible guests found. Guests need an email address and an accepted RSVP status.</p>
+        <p style="color: var(--color-text-muted);">No eligible guests found. Guests need an email address and an accepted RSVP status.</p>
         {% endif %}
     </div>
 </div>

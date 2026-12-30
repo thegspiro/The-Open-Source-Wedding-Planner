@@ -20,7 +20,7 @@
 </head>
 <body>
     <div class="no-print" style="margin-bottom: 1rem;">
-        <button onclick="window.print()" style="padding: 0.5rem 1.5rem; font-size: 0.9rem; cursor: pointer; background: #b76e79; color: #fff; border: none; border-radius: 6px;">Print All</button>
+        <button onclick="window.print()" style="padding: 0.5rem 1.5rem; font-size: 0.9rem; cursor: pointer; background: #9c5563; color: #fff; border: none; border-radius: 6px;">Print All</button>
         <a href="{{ url_for('inventory_view', wedding_id=wedding.id) }}" style="margin-left: 0.5rem; color: #666;">Back to Inventory</a>
     </div>
 
@@ -28,8 +28,8 @@
 
     {% for bin in bins %}
     <h2>{{ bin.label }}
-        {% if bin.area %}<span style="font-weight: 400; font-size: 0.85rem; color: #888;"> — {{ bin.area|replace('_', ' ')|title }}</span>{% endif %}
-        {% if bin.table_number %}<span style="font-weight: 400; font-size: 0.85rem; color: #888;"> — Table {{ bin.table_number }}</span>{% endif %}
+        {% if bin.area %}<span style="font-weight: 400; font-size: 0.85rem; color: #666;"> — {{ bin.area|replace('_', ' ')|title }}</span>{% endif %}
+        {% if bin.table_number %}<span style="font-weight: 400; font-size: 0.85rem; color: #666;"> — Table {{ bin.table_number }}</span>{% endif %}
     </h2>
     {% if bin.assigned_to %}<div class="meta">Transport: {{ bin.assigned_to }}</div>{% endif %}
     {% if bin.notes %}<div class="meta">Notes: {{ bin.notes }}</div>{% endif %}
@@ -50,7 +50,7 @@
         </tbody>
     </table>
     {% else %}
-    <p style="color: #999; font-size: 0.85rem;">No items in this bin.</p>
+    <p style="color: #666; font-size: 0.85rem;">No items in this bin.</p>
     {% endif %}
     {% endfor %}
 

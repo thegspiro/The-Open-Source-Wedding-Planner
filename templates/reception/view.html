@@ -96,6 +96,7 @@
 
     {% if menu_items %}
     <h3 style="font-family: var(--font-heading); font-size: 1.05rem; margin-bottom: 0.75rem;">Menu Items</h3>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Course</th><th>Name</th><th>Description</th><th>Dietary Tags</th></tr>
@@ -111,6 +112,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No menu items yet. Edit reception details to add menu items.</p>
     {% endif %}

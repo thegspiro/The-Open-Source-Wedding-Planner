@@ -278,7 +278,7 @@
 }
 .step-dot.done {
     background: var(--color-success);
-    color: white;
+    color: var(--color-on-primary);
 }
 .step-line {
     height: 3px;
@@ -327,12 +327,12 @@
 
 .module-card.completed {
     border-left-color: var(--color-success);
-    background: #fafdf9;
+    background: var(--color-success-bg);
 }
 
 .module-card.highlight {
     border-left-color: var(--color-accent);
-    background: #fdfaf5;
+    background: var(--color-warning-bg);
 }
 
 .module-card-header {
@@ -424,7 +424,7 @@
     padding: 1.25rem;
     background: var(--color-danger-bg);
     border-radius: var(--radius-md);
-    border: 1px solid #e8c4c4;
+    border: 1px solid var(--color-border);
 }
 
 .reset-label {
@@ -443,7 +443,7 @@
 .btn-reset {
     padding: 0.4rem 1rem;
     background: var(--color-danger);
-    color: white;
+    color: var(--color-on-primary);
     border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -451,7 +451,7 @@
     font-family: var(--font-body);
     transition: background 0.2s;
 }
-.btn-reset:hover { background: #b04a4a; }
+.btn-reset:hover { background: var(--color-danger-dark); }
 
 @media (max-width: 768px) {
     .progress-summary { grid-template-columns: 1fr; gap: 1rem; }

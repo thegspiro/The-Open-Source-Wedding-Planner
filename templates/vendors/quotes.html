@@ -12,6 +12,7 @@
 {% for category, quotes in grouped_quotes.items() %}
 <div class="module-section">
     <h2>{{ category|replace('_', ' ')|title }}</h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -26,7 +27,7 @@
         </thead>
         <tbody>
             {% for quote in quotes %}
-            <tr{% if quote.is_selected %} style="background-color: #d4edda;"{% endif %}>
+            <tr{% if quote.is_selected %} style="background-color: var(--color-success-bg);"{% endif %}>
                 <td>
                     <strong>{{ quote.vendor_name }}</strong>
                     {% if quote.contact_info %}<br><small>{{ quote.contact_info }}</small>{% endif %}
@@ -51,6 +52,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endfor %}
 {% else %}

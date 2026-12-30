@@ -17,7 +17,7 @@
     <p class="detail"><strong>Date:</strong> {{ wedding.ceremony.ceremony_date.strftime('%B %d, %Y') }}</p>
     {% endif %}
     {% if wedding.ceremony.start_time %}
-    <p class="detail"><strong>Time:</strong> {{ wedding.ceremony.start_time }}</p>
+    <p class="detail"><strong>Time:</strong> {{ wedding.ceremony.start_time.strftime('%I:%M %p').lstrip('0') }}</p>
     {% endif %}
     {% if wedding.ceremony.ceremony_style %}
     <p class="detail"><strong>Style:</strong> {{ wedding.ceremony.ceremony_style|title }}</p>
@@ -35,10 +35,10 @@
     <p class="detail"><strong>Address:</strong> {{ wedding.reception.venue_address }}</p>
     {% endif %}
     {% if wedding.reception.start_time %}
-    <p class="detail"><strong>Start:</strong> {{ wedding.reception.start_time }}</p>
+    <p class="detail"><strong>Start:</strong> {{ wedding.reception.start_time.strftime('%I:%M %p').lstrip('0') }}</p>
     {% endif %}
     {% if wedding.reception.end_time %}
-    <p class="detail"><strong>End:</strong> {{ wedding.reception.end_time }}</p>
+    <p class="detail"><strong>End:</strong> {{ wedding.reception.end_time.strftime('%I:%M %p').lstrip('0') }}</p>
     {% endif %}
     {% if wedding.reception.catering_style %}
     <p class="detail"><strong>Dining:</strong> {{ wedding.reception.catering_style|title }}</p>
@@ -59,8 +59,8 @@
     {% if wedding.rehearsal_dinner.date %}
     <p class="detail"><strong>Date:</strong> {{ wedding.rehearsal_dinner.date.strftime('%B %d, %Y') }}</p>
     {% endif %}
-    {% if wedding.rehearsal_dinner.time %}
-    <p class="detail"><strong>Time:</strong> {{ wedding.rehearsal_dinner.time }}</p>
+    {% if wedding.rehearsal_dinner.start_time %}
+    <p class="detail"><strong>Time:</strong> {{ wedding.rehearsal_dinner.start_time.strftime('%I:%M %p').lstrip('0') }}</p>
     {% endif %}
 </div>
 {% endif %}

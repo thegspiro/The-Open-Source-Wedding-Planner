@@ -30,6 +30,7 @@
 <div class="module-section">
     <h2>Current Collaborators</h2>
     {% if users %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -65,6 +66,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <h2>No Collaborators Yet</h2>
@@ -116,15 +118,15 @@
 }
 .select-small {
     padding: 0.3rem 0.5rem;
-    border: 1px solid #ddd;
+    border: 1px solid var(--color-border);
     border-radius: 4px;
     font-size: 0.85rem;
 }
 .share-link-box {
-    background: #f8f9fa;
+    background: var(--color-bg);
     padding: 1.5rem;
     border-radius: 8px;
-    border: 1px solid #e0e0e0;
+    border: 1px solid var(--color-border);
 }
 .share-url {
     display: flex;
@@ -134,10 +136,10 @@
 .share-url input {
     flex: 1;
     padding: 0.5rem;
-    border: 1px solid #ddd;
+    border: 1px solid var(--color-border);
     border-radius: 4px;
     font-size: 0.9rem;
-    background: white;
+    background: var(--color-bg-card);
 }
 .share-actions {
     display: flex;
@@ -148,11 +150,11 @@
 .share-hint {
     margin: 0.75rem 0 0;
     font-size: 0.85rem;
-    color: #666;
+    color: var(--color-text-light);
 }
 .role-badge {
-    background: #fff3f8;
-    color: #e91e63;
+    background: var(--color-primary-bg);
+    color: var(--color-primary);
     padding: 0.2rem 0.6rem;
     border-radius: 12px;
     font-size: 0.85rem;

@@ -44,7 +44,7 @@
             color: var(--primary); letter-spacing: 2px; margin-bottom: 4px;
         }
         .print-header .wedding-date {
-            font-size: 12px; color: #999; letter-spacing: 1px; text-transform: uppercase;
+            font-size: 12px; color: #666; letter-spacing: 1px; text-transform: uppercase;
         }
 
         .section-title {
@@ -103,12 +103,12 @@
         .highlight-value { font-size: 13px; color: var(--primary); font-weight: 600; }
 
         .footer-note {
-            text-align: center; font-size: 10px; color: #ccc; margin-top: 30px;
+            text-align: center; font-size: 10px; color: #666; margin-top: 30px;
             padding-top: 12px; border-top: 1px solid var(--secondary); letter-spacing: 0.5px;
         }
 
         .empty-message {
-            text-align: center; color: #999; font-style: italic; padding: 30px 20px;
+            text-align: center; color: #666; font-style: italic; padding: 30px 20px;
         }
 
         @page { size: letter; margin: 0.6in 0.5in; }
@@ -155,7 +155,7 @@
         <div class="monogram">{{ wedding.branding.monogram_text }}</div>
         {% endif %}
         <h1>Transportation &amp; Accommodations</h1>
-        <div style="font-family: var(--heading-font); font-size: 14px; color: #777; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
+        <div style="font-family: var(--heading-font); font-size: 14px; color: #666; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
         {% if wedding.wedding_date %}
         <div class="wedding-date">{{ wedding.wedding_date.strftime('%A, %B %d, %Y') }}</div>
         {% endif %}
@@ -194,7 +194,7 @@
             <div class="card-detail" style="margin-top: 4px;"><strong>Book By:</strong> {{ hotel.deadline.strftime('%B %d, %Y') }}</div>
             {% endif %}
             {% if hotel.notes %}
-            <div class="card-detail" style="font-style: italic; color: #888;">{{ hotel.notes }}</div>
+            <div class="card-detail" style="font-style: italic; color: #666;">{{ hotel.notes }}</div>
             {% endif %}
         </div>
         {% endfor %}
@@ -220,7 +220,7 @@
             <div class="card-detail"><strong>Rate:</strong> {{ rec.rate }}</div>
             {% endif %}
             {% if rec.notes %}
-            <div class="card-detail" style="font-style: italic; color: #888;">{{ rec.notes }}</div>
+            <div class="card-detail" style="font-style: italic; color: #666;">{{ rec.notes }}</div>
             {% endif %}
         </div>
         {% endfor %}
@@ -246,7 +246,7 @@
             <div class="card-detail"><strong>Cost:</strong> {{ t.rate }}</div>
             {% endif %}
             {% if t.notes %}
-            <div class="card-detail" style="font-style: italic; color: #888;">{{ t.notes }}</div>
+            <div class="card-detail" style="font-style: italic; color: #666;">{{ t.notes }}</div>
             {% endif %}
         </div>
         {% endfor %}
@@ -269,7 +269,7 @@
             <div class="card-detail"><strong>Rate:</strong> {{ p.rate }}</div>
             {% endif %}
             {% if p.notes %}
-            <div class="card-detail" style="font-style: italic; color: #888;">{{ p.notes }}</div>
+            <div class="card-detail" style="font-style: italic; color: #666;">{{ p.notes }}</div>
             {% endif %}
         </div>
         {% endfor %}
