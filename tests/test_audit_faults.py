@@ -17,8 +17,8 @@ from flask import g
 
 import app as app_module
 from models import (BridalPartyMember, Budget, BudgetExpense,
-                    CustomRsvpAnswer, CustomRsvpQuestion, DayOfContact, Guest, InventoryBin,
-                    InventoryItem, Invitation, PackingItem, Person, Reception, SeatingTable, Task,
+                    CustomRsvpAnswer, CustomRsvpQuestion, DayOfContact, Gift, Guest, InventoryBin,
+                    InventoryItem, Invitation, PackingItem, Person, Reception, RegistryItem, SeatingTable, Song, Task,
                     Vendor, Wedding, db)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -331,6 +331,33 @@ class TestSmallPages:
         source = app.jinja_env.loader.get_source(app.jinja_env, "seating/chart.html")[0]
         posts = re.findall(r"method: 'POST',\s+headers: (.+)", source)
         assert posts and all("X-CSRF-Token" in headers for headers in posts)
+
+
+class TestRowsTheListsLeftOut:
+    def test_songs_and_gifts_with_unusual_groups_are_listed(self, bare):
+        client, wid = bare
+        db.session.add_all([
+            Song(wedding_id=wid, title="Imported song", moment="Grand entrance"),
+            Song(wedding_id=wid, title="Loose song"),
+            Song(wedding_id=wid, title="Plain song", moment="other"),
+            Gift(wedding_id=wid, from_name="Aunt Bo", event="Brunch"),
+        ])
+        db.session.commit()
+        page = client.get(f"/wedding/{wid}/music").get_data(as_text=True)
+        assert [page.count(t) for t in ("Imported song", "Loose song", "Plain song")] == [1, 1, 1]
+        assert "Aunt Bo" in client.get(f"/wedding/{wid}/gifts").get_data(as_text=True)
+
+    def test_a_partly_bought_item_stays_on_the_embedded_registry(self, bare):
+        client, wid = bare
+        wedding = get(Wedding, wid)
+        wedding.embed_enabled, wedding.embed_token = True, "tok"
+        db.session.add_all([
+            RegistryItem(wedding_id=wid, item_name="Plates", quantity_requested=8, quantity_purchased=3),
+            RegistryItem(wedding_id=wid, item_name="Kettle", quantity_requested=1, quantity_purchased=1),
+        ])
+        db.session.commit()
+        page = client.get("/embed/tok/registry").get_data(as_text=True)
+        assert "Plates" in page and "Kettle" not in page
 
 
 class TestFraming:
