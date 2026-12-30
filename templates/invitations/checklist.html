@@ -43,10 +43,10 @@
 .checklist-card {
     text-align: left;
     position: relative;
-    border-left: 4px solid #e0e0e0;
+    border-left: 4px solid var(--color-border);
 }
 .checklist-card.checklist-done {
-    border-left-color: #4caf50;
+    border-left-color: var(--color-success);
 }
 .checklist-header {
     display: flex;
@@ -56,17 +56,17 @@
 }
 .checklist-header h3 {
     margin: 0;
-    color: #333;
+    color: var(--color-text);
     font-size: 1rem;
 }
 .check-mark {
-    color: #4caf50;
+    color: var(--color-success);
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1;
 }
 .checklist-desc {
-    color: #666;
+    color: var(--color-text-light);
     font-size: 0.9rem;
     margin: 0 0 0.75rem 0;
     line-height: 1.4;
@@ -79,12 +79,12 @@
     display: inline-block;
 }
 .status-done {
-    background: #e8f5e9;
-    color: #2e7d32;
+    background: var(--color-success-bg);
+    color: var(--color-success);
 }
 .status-todo {
-    background: #f5f5f5;
-    color: #999;
+    background: var(--color-bg);
+    color: var(--color-text-muted);
 }
 </style>
 {% endblock %}

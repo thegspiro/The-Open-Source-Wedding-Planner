@@ -70,7 +70,7 @@
             </div>
 
             {% if group.seat_together %}
-            <span class="role-badge" style="background: #e8f5e9; color: #2e7d32;">Seat Together (priority {{ group.priority }})</span>
+            <span class="role-badge" style="background: var(--color-success-bg); color: var(--color-success);">Seat Together (priority {{ group.priority }})</span>
             {% else %}
             <span class="role-badge">Label Only</span>
             {% endif %}
@@ -111,9 +111,9 @@
 
             {# Add guests to this group #}
             <details style="margin-top: 0.75rem;">
-                <summary style="cursor: pointer; font-size: 0.85rem; color: #e91e63;">Add guests to this group</summary>
+                <summary style="cursor: pointer; font-size: 0.85rem; color: var(--color-primary);">Add guests to this group</summary>
                 <form method="POST" action="{{ url_for('guest_group_bulk_assign', wedding_id=wedding.id, group_id=group.id) }}" style="margin-top: 0.5rem;">
-                    <div style="max-height: 150px; overflow-y: auto; border: 1px solid #ddd; padding: 0.5rem; border-radius: 4px; background: #fff; font-size: 0.85rem;">
+                    <div style="max-height: 150px; overflow-y: auto; border: 1px solid var(--color-border); padding: 0.5rem; border-radius: 4px; background: var(--color-bg-card); font-size: 0.85rem;">
                         {% for guest in guests %}
                         {% set already_in = false %}
                         {% if guest.social_groups %}

@@ -58,44 +58,44 @@
 
 {# Proximity Warnings #}
 {% if proximity_warnings %}
-<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: #f0c8a0; background: #fef8f0;">
+<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: var(--color-border); background: var(--color-warning-bg);">
     <h3>Table Spacing Issues ({{ proximity_warnings|length }})</h3>
     <p class="form-help" style="margin-top: 0;">These tables are too close for comfortable seating. Guests need room to push back chairs and walk between tables. Drag them apart on the floor plan or adjust positions.</p>
     {% for warning in proximity_warnings %}
-    <div class="budget-warning" style="color: #8a6520;">{{ warning }}</div>
+    <div class="budget-warning" style="color: var(--color-warning);">{{ warning }}</div>
     {% endfor %}
 </div>
 {% endif %}
 
 {# Wheelchair Accessibility Warnings #}
 {% if accessibility_warnings %}
-<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: #a0c8f0; background: #f0f6fe;">
+<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: var(--color-border); background: var(--color-info-bg);">
     <h3>&#9855; Wheelchair Accessibility Issues ({{ accessibility_warnings|length }})</h3>
     <p class="form-help" style="margin-top: 0;">ADA requires at least 36" (3ft) clear aisle for wheelchair access between all obstacles. Drag items apart to create accessible pathways.</p>
     {% for warning in accessibility_warnings %}
-    <div class="budget-warning" style="color: #1565c0;">{{ warning }}</div>
+    <div class="budget-warning" style="color: var(--color-info);">{{ warning }}</div>
     {% endfor %}
 </div>
 {% endif %}
 
 {# Dietary Balance Warnings #}
 {% if dietary_warnings %}
-<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: #c9d4a0; background: #f8faf0;">
+<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: var(--color-border); background: var(--color-success-bg);">
     <h3>Dietary Balance Issues ({{ dietary_warnings|length }})</h3>
     <p class="form-help" style="margin-top: 0;">These tables have a high concentration of the same dietary restriction. Consider distributing guests with special dietary needs more evenly.</p>
     {% for warning in dietary_warnings %}
-    <div class="budget-warning" style="color: #5d6b1f;">{{ warning }}</div>
+    <div class="budget-warning" style="color: var(--color-success);">{{ warning }}</div>
     {% endfor %}
 </div>
 {% endif %}
 
 {# Lonely Guest Warnings #}
 {% if lonely_guests %}
-<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: #c9d1d9; background: #f6f8fa;">
+<div class="budget-warnings" style="margin-bottom: 1.5rem; border-color: var(--color-border); background: var(--color-bg);">
     <h3>Guests Who May Not Know Anyone at Their Table ({{ lonely_guests|length }})</h3>
     <p class="form-help" style="margin-top: 0;">These guests don't share a social group, household, or side with anyone at their table. Consider moving them near someone they know.</p>
     {% for warning in lonely_guests %}
-    <div class="budget-warning" style="color: #57606a;">{{ warning }}</div>
+    <div class="budget-warning" style="color: var(--color-text-light);">{{ warning }}</div>
     {% endfor %}
 </div>
 {% endif %}
@@ -298,10 +298,10 @@
         <span class="legend-item"><span class="legend-dot legend-dot-filled"></span> Assigned</span>
         <span class="legend-item"><span class="legend-dot legend-dot-empty"></span> Open seat</span>
         <span class="legend-swatch" style="border-color: var(--color-primary);">Guest</span>
-        <span class="legend-swatch" style="border-color: #7b5a8e;">Head</span>
+        <span class="legend-swatch" style="border-color: var(--color-violet);">Head</span>
         <span class="legend-swatch" style="border-color: var(--color-accent);">VIP</span>
         <span class="legend-swatch" style="border-color: var(--color-success);">Kids</span>
-        <span class="legend-swatch" style="border-color: #8d6e63;">King's</span>
+        <span class="legend-swatch" style="border-color: var(--color-brown);">King's</span>
         {% if fixtures %}
         <span style="color: var(--color-text-muted);">|</span>
         <span class="legend-swatch fixture-legend-entertainment">Entertainment</span>
@@ -523,12 +523,12 @@
     </div>
 
     {% if tables %}
-    <div style="background: #f8f9fa; padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
+    <div style="background: var(--color-bg); padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
         <h3>Bulk Assign</h3>
         <form method="POST" action="{{ url_for('seating_bulk_assign', wedding_id=wedding.id) }}">
             <div class="form-group">
                 <span class="form-label">Select Guests</span>
-                <div style="max-height: 200px; overflow-y: auto; border: 1px solid #ddd; padding: 0.5rem; border-radius: 4px; background: #fff;">
+                <div style="max-height: 200px; overflow-y: auto; border: 1px solid var(--color-border); padding: 0.5rem; border-radius: 4px; background: var(--color-bg-card);">
                     {% for guest in unassigned_guests %}
                     <label style="display: block; padding: 0.25rem 0; cursor: pointer;">
                         <input type="checkbox" name="guest_ids" value="{{ guest.id }}" id="guest-{{ guest.id }}">

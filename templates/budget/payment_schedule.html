@@ -24,7 +24,7 @@
         <tbody>
             {% for expense in upcoming %}
             {% set is_overdue = expense.payment_due_date < today if today is defined else false %}
-            <tr{% if is_overdue %} class="overdue-row" style="background-color: #fff0f0;"{% endif %}>
+            <tr{% if is_overdue %} class="overdue-row" style="background-color: var(--color-danger-bg);"{% endif %}>
                 <td>
                     {{ expense.payment_due_date.strftime('%b %d, %Y') }}
                     {% if is_overdue %}
@@ -74,7 +74,7 @@
         <tbody>
             {% for vendor in vendor_payments %}
             {% set is_overdue = vendor.final_payment_date < today if today is defined else false %}
-            <tr{% if is_overdue %} class="overdue-row" style="background-color: #fff0f0;"{% endif %}>
+            <tr{% if is_overdue %} class="overdue-row" style="background-color: var(--color-danger-bg);"{% endif %}>
                 <td>
                     {{ vendor.final_payment_date.strftime('%b %d, %Y') }}
                     {% if is_overdue %}

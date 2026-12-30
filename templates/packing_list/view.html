@@ -38,7 +38,7 @@
             </button>
         </form>
         <div style="flex: 1;">
-            <span {% if item.packed %}style="text-decoration: line-through; opacity: 0.6;"{% endif %}>{{ item.item_name }}</span>
+            <span {% if item.packed %}style="text-decoration: line-through; opacity: 0.85;"{% endif %}>{{ item.item_name }}</span>
             {% if item.assigned_to %}<small> ({{ item.assigned_to }})</small>{% endif %}
             {% if item.notes %}<br><small class="expense-note">{{ item.notes }}</small>{% endif %}
         </div>

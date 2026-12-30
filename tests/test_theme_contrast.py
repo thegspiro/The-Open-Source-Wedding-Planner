@@ -1,8 +1,7 @@
-"""Text contrast of each theme's --color-primary-dark.
+"""Text contrast of the colour tokens in every theme and mode.
 
-That colour is used as text (inspiration "Open link", section toggles, portal
-headings), so in every theme and mode it must meet WCAG AA for normal text,
-4.5:1, against the backgrounds that text sits on.
+Colours used as text (or behind button text) must meet WCAG AA for normal
+text, 4.5:1, against the backgrounds that text sits on.
 """
 
 import re
@@ -54,6 +53,34 @@ def test_primary_dark_text_meets_wcag_aa(theme, mode, background):
         f"{theme} {mode}: --color-primary-dark {values['--color-primary-dark']} on "
         f"{background} {values[background]} is {ratio:.2f}:1, below 4.5:1"
     )
+
+
+STATUS = ("success", "danger", "warning", "info")
+TEXT_PAIRS = [
+    (text, background)
+    for text in ("--color-text", "--color-text-light", "--color-text-muted", "--color-primary")
+    for background in BACKGROUNDS + tuple(f"--color-{s}-bg" for s in STATUS)
+    if text != "--color-primary" or background in BACKGROUNDS
+]
+TEXT_PAIRS += [(f"--color-{s}", b) for s in STATUS for b in ("--color-bg-card", "--color-bg", f"--color-{s}-bg")]
+TEXT_PAIRS += [(f"--color-{c}", f"--color-{c}-bg") for c in ("violet", "indigo", "teal", "brown")]
+TEXT_PAIRS += [("--color-accent-text", b) for b in ("--color-bg-card", "--color-bg", "--color-accent-light")]
+TEXT_PAIRS += [
+    ("--color-on-primary", f"--color-{b}")
+    for b in ("primary", "primary-dark", "success-dark", "danger-dark") + STATUS
+]
+
+
+@pytest.mark.parametrize("mode", ("light", "dark"))
+@pytest.mark.parametrize("theme", THEMES)
+def test_text_tokens_meet_wcag_aa(theme, mode):
+    values = _theme_vars(theme, mode)
+    failures = [
+        f"{text} {values[text]} on {background} {values[background]}: {ratio:.2f}:1"
+        for text, background in TEXT_PAIRS
+        if (ratio := _contrast(values[text], values[background])) < 4.5
+    ]
+    assert not failures, f"{theme} {mode}: " + "; ".join(failures)
 
 
 def test_contrast_helper_matches_known_values():

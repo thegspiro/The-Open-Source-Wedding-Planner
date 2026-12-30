@@ -83,12 +83,12 @@
 
         .person-header .couple-ref {
             font-size: 12px;
-            color: #aaa;
+            color: #666;
         }
 
         .person-header .wedding-date {
             font-size: 11px;
-            color: #bbb;
+            color: #666;
             letter-spacing: 1px;
             text-transform: uppercase;
         }
@@ -126,7 +126,7 @@
 
         .tl-title { font-weight: 600; color: #333; }
         .tl-location { color: var(--accent); font-size: 11px; }
-        .tl-desc { color: #888; font-size: 11px; }
+        .tl-desc { color: #666; font-size: 11px; }
 
         /* Hair & makeup */
         .hm-item {
@@ -162,14 +162,14 @@
         .person-footer {
             text-align: center;
             font-size: 9px;
-            color: #ccc;
+            color: #666;
             margin-top: 20px;
             padding-top: 10px;
             border-top: 1px solid var(--secondary);
         }
 
         .empty-note {
-            color: #bbb;
+            color: #666;
             font-style: italic;
             font-size: 12px;
             padding: 10px 0;
@@ -232,7 +232,7 @@
             <span class="hm-service">
                 {% if appt.service_type == 'both' %}Hair &amp; Makeup{% elif appt.service_type %}{{ appt.service_type|title }}{% endif %}
             </span>
-            {% if appt.stylist_name %}<span style="color: #888;"> &mdash; {{ appt.stylist_name }}</span>{% endif %}
+            {% if appt.stylist_name %}<span style="color: #666;"> &mdash; {{ appt.stylist_name }}</span>{% endif %}
         </div>
         {% endfor %}
         {% endif %}
@@ -270,7 +270,7 @@
     {% endfor %}
 
     {% if not participant_data %}
-    <div style="text-align: center; padding: 40px; color: #999;">
+    <div style="text-align: center; padding: 40px; color: #666;">
         <p>No wedding participants have been added yet.</p>
     </div>
     {% endif %}

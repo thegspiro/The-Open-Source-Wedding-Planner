@@ -23,12 +23,12 @@
         .preset-btn:hover { border-color: #999; background: #f5f5f5; }
         .preset-btn.active { background: #333; color: #fff; border-color: #333; }
         .preset-btn .preset-name { font-weight: 600; display: block; }
-        .preset-btn .preset-dim { font-size: 0.72rem; color: #888; }
-        .preset-btn.active .preset-dim { color: #bbb; }
+        .preset-btn .preset-dim { font-size: 0.72rem; color: #666; }
+        .preset-btn.active .preset-dim { color: #ccc; }
         .option-row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 0.5rem; }
         .option-row label { font-size: 0.82rem; color: #555; cursor: pointer; display: flex; align-items: center; gap: 0.3rem; }
         .action-bar { display: flex; gap: 0.75rem; align-items: center; }
-        .print-btn { padding: 0.55rem 1.75rem; font-size: 0.95rem; cursor: pointer; background: #b76e79; color: #fff; border: none; border-radius: 6px; font-weight: 600; }
+        .print-btn { padding: 0.55rem 1.75rem; font-size: 0.95rem; cursor: pointer; background: #9c5563; color: #fff; border: none; border-radius: 6px; font-weight: 600; }
         .print-btn:hover { background: #9c5563; }
         .back-link { color: #666; text-decoration: none; font-size: 0.88rem; }
 
@@ -69,12 +69,12 @@
             display: flex; justify-content: space-between; padding: 0.1rem 0; border-bottom: 1px dotted #ddd;
         }
         .bin-label-items .item-line:last-child { border-bottom: none; }
-        .item-qty { color: #888; font-weight: 600; min-width: 35px; text-align: right; }
+        .item-qty { color: #666; font-weight: 600; min-width: 35px; text-align: right; }
         .fragile-flag { color: #c45c5c; font-weight: 700; font-size: 0.7rem; text-transform: uppercase; }
-        .bin-label-notes { margin-top: 0.3rem; font-size: 0.72rem; color: #888; font-style: italic; }
+        .bin-label-notes { margin-top: 0.3rem; font-size: 0.72rem; color: #666; font-style: italic; }
         .bin-label-footer {
             margin-top: 0.4rem; padding-top: 0.3rem; border-top: 1px solid #ddd;
-            font-size: 0.72rem; color: #999; display: flex; justify-content: space-between;
+            font-size: 0.72rem; color: #666; display: flex; justify-content: space-between;
         }
         .color-dot {
             display: inline-block; width: 14px; height: 14px; border-radius: 50%;
@@ -273,7 +273,7 @@
 
         <div class="action-bar">
             <button onclick="window.print()" class="print-btn">Print Labels</button>
-            <span style="font-size: 0.82rem; color: #888;">{{ bins|length }} label(s) will print</span>
+            <span style="font-size: 0.82rem; color: #666;">{{ bins|length }} label(s) will print</span>
             <a href="{{ url_for('inventory_view', wedding_id=wedding.id) }}" class="back-link">Back to Inventory</a>
         </div>
     </div>

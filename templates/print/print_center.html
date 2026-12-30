@@ -5,11 +5,11 @@
 <div class="container" style="max-width: 900px; margin: 0 auto; padding: 30px 20px;">
     <div style="text-align: center; margin-bottom: 30px;">
         <h1 style="font-size: 28px; margin-bottom: 5px;">Print Center</h1>
-        <p style="color: #888; font-size: 14px;">All your wedding documents in one place &mdash; print, download as PDF, or share via email</p>
+        <p style="color: var(--color-text-light); font-size: 14px;">All your wedding documents in one place &mdash; print, download as PDF, or share via email</p>
     </div>
 
     <!-- Day-Of Essentials -->
-    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid #e8e2da; padding-bottom: 8px; margin-bottom: 16px; color: #666;">
+    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid var(--color-border); padding-bottom: 8px; margin-bottom: 16px; color: var(--color-text-light);">
         Day-Of Essentials
     </h2>
     <div class="pc-grid">
@@ -22,7 +22,7 @@
             <button type="button" class="share-btn" onclick="openShareModal('timeline', 'Day-Of Timeline')">Share</button>
         </div>
         <div class="print-card">
-            <a href="{{ url_for('print_personal_timelines', wedding_id=wedding.id) }}" class="pc-link" style="border-color: #c9a96e;">
+            <a href="{{ url_for('print_personal_timelines', wedding_id=wedding.id) }}" class="pc-link" style="border-color: var(--color-accent);">
                 <div class="pc-icon">&#128100;</div>
                 <div class="pc-title">Personal Timelines</div>
                 <div class="pc-desc">Individual timelines for each person: bride, groom, wedding party, vendors</div>
@@ -71,7 +71,7 @@
     </div>
 
     <!-- Ceremony & Reception -->
-    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid #e8e2da; padding-bottom: 8px; margin-bottom: 16px; color: #666;">
+    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid var(--color-border); padding-bottom: 8px; margin-bottom: 16px; color: var(--color-text-light);">
         Ceremony &amp; Reception
     </h2>
     <div class="pc-grid">
@@ -126,7 +126,7 @@
     </div>
 
     <!-- People & Vendors -->
-    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid #e8e2da; padding-bottom: 8px; margin-bottom: 16px; color: #666;">
+    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid var(--color-border); padding-bottom: 8px; margin-bottom: 16px; color: var(--color-text-light);">
         People &amp; Vendors
     </h2>
     <div class="pc-grid">
@@ -181,7 +181,7 @@
     </div>
 
     <!-- Financial -->
-    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid #e8e2da; padding-bottom: 8px; margin-bottom: 16px; color: #666;">
+    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid var(--color-border); padding-bottom: 8px; margin-bottom: 16px; color: var(--color-text-light);">
         Financial
     </h2>
     <div class="pc-grid">
@@ -196,7 +196,7 @@
     </div>
 
     <!-- Guides & Reference -->
-    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid #e8e2da; padding-bottom: 8px; margin-bottom: 16px; color: #666;">
+    <h2 class="pc-section-heading" style="font-size: 16px; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px solid var(--color-border); padding-bottom: 8px; margin-bottom: 16px; color: var(--color-text-light);">
         Guides &amp; Reference
     </h2>
     <div class="pc-grid">
@@ -256,26 +256,26 @@
     <div class="share-modal">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
             <h3 style="margin:0; font-size:18px;" id="shareModalTitle">Share Document</h3>
-            <button type="button" onclick="closeShareModal()" style="background:none; border:none; font-size:22px; cursor:pointer; color:#999; padding:4px 8px;">&times;</button>
+            <button type="button" onclick="closeShareModal()" style="background:none; border:none; font-size:22px; cursor:pointer; color:var(--color-text-light); padding:4px 8px;">&times;</button>
         </div>
         <form method="POST" action="{{ url_for('print_share', wedding_id=wedding.id) }}">
             <input type="hidden" name="document_type" id="shareDocType" value="">
             <div style="margin-bottom:12px;">
-                <label for="shareEmail" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:#555;">Recipient Email *</label>
+                <label for="shareEmail" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:var(--color-text-light);">Recipient Email *</label>
                 <input type="email" name="recipient_email" id="shareEmail" required
-                       style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:4px; font-size:14px;"
+                       style="width:100%; padding:8px 10px; border:1px solid var(--color-border); border-radius:4px; font-size:14px;"
                        placeholder="e.g. planner@example.com">
             </div>
             <div style="margin-bottom:12px;">
-                <label for="shareName" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:#555;">Recipient Name (optional)</label>
+                <label for="shareName" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:var(--color-text-light);">Recipient Name (optional)</label>
                 <input type="text" name="recipient_name" id="shareName"
-                       style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:4px; font-size:14px;"
+                       style="width:100%; padding:8px 10px; border:1px solid var(--color-border); border-radius:4px; font-size:14px;"
                        placeholder="e.g. Sarah">
             </div>
             <div style="margin-bottom:16px;">
-                <label for="shareMessage" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:#555;">Message (optional)</label>
+                <label for="shareMessage" style="display:block; font-size:13px; font-weight:600; margin-bottom:4px; color:var(--color-text-light);">Message (optional)</label>
                 <textarea name="message" id="shareMessage" rows="3"
-                          style="width:100%; padding:8px 10px; border:1px solid #ddd; border-radius:4px; font-size:14px; resize:vertical;"
+                          style="width:100%; padding:8px 10px; border:1px solid var(--color-border); border-radius:4px; font-size:14px; resize:vertical;"
                           placeholder="Add a personal note..."></textarea>
             </div>
             <div style="display:flex; gap:8px; justify-content:flex-end;">
@@ -297,18 +297,18 @@
         display: flex;
         flex-direction: column;
         width: calc(33.333% - 8px);
-        border: 1px solid #e0ddd8;
+        border: 1px solid var(--color-border);
         border-radius: 8px;
         text-decoration: none;
         color: inherit;
         transition: all 0.2s;
-        background: #fff;
+        background: var(--color-bg-card);
         min-height: 44px;
         box-sizing: border-box;
         position: relative;
     }
     .print-card:hover {
-        border-color: #c9a96e;
+        border-color: var(--color-accent);
         box-shadow: 0 2px 8px rgba(0,0,0,0.08);
         transform: translateY(-1px);
     }
@@ -326,12 +326,12 @@
     .pc-title {
         font-weight: 600;
         font-size: 14px;
-        color: #333;
+        color: var(--color-text);
         margin-bottom: 4px;
     }
     .pc-desc {
         font-size: 12px;
-        color: #999;
+        color: var(--color-text-light);
         line-height: 1.4;
         overflow-wrap: break-word;
         word-wrap: break-word;
@@ -342,20 +342,20 @@
         margin: 0 16px 12px;
         padding: 6px 0;
         background: none;
-        border: 1px solid #c9a96e;
+        border: 1px solid var(--color-accent);
         border-radius: 4px;
-        color: #c9a96e;
+        color: var(--color-accent-text);
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
         transition: all 0.2s;
     }
     .share-btn:hover {
-        background: #c9a96e;
-        color: #fff;
+        background: var(--color-accent-text);
+        color: var(--color-on-primary);
     }
     .share-btn:focus-visible {
-        outline: 2px solid #c9a96e;
+        outline: 2px solid var(--color-accent);
         outline-offset: 2px;
     }
 
@@ -370,7 +370,7 @@
         justify-content: center;
     }
     .share-modal {
-        background: #fff;
+        background: var(--color-bg-card);
         border-radius: 10px;
         padding: 24px;
         width: 90%;
@@ -379,25 +379,25 @@
     }
     .share-modal-cancel {
         padding: 8px 18px;
-        border: 1px solid #ddd;
-        background: #fff;
+        border: 1px solid var(--color-border);
+        background: var(--color-bg-card);
         border-radius: 4px;
         font-size: 14px;
         cursor: pointer;
-        color: #666;
+        color: var(--color-text-light);
     }
-    .share-modal-cancel:hover { background: #f5f5f5; }
+    .share-modal-cancel:hover { background: var(--color-bg); }
     .share-modal-send {
         padding: 8px 18px;
         border: none;
-        background: #c9a96e;
-        color: #fff;
+        background: var(--color-accent-text);
+        color: var(--color-on-primary);
         border-radius: 4px;
         font-size: 14px;
         font-weight: 600;
         cursor: pointer;
     }
-    .share-modal-send:hover { background: #b8944f; }
+    .share-modal-send:hover { text-decoration: underline; }
 
     @media (max-width: 768px) {
         .print-card {

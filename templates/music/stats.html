@@ -76,9 +76,9 @@
 
 {% if do_not_play %}
 <div class="module-section">
-    <h2 style="color: #c0392b;">Do Not Play</h2>
-    <div style="border: 2px solid #c0392b; background: #fdf0ef; padding: 15px; border-radius: 4px;">
-        <p style="color: #c0392b; font-weight: bold; margin-bottom: 10px;">
+    <h2 style="color: var(--color-danger);">Do Not Play</h2>
+    <div style="border: 2px solid var(--color-danger); background: var(--color-danger-bg); padding: 15px; border-radius: 4px;">
+        <p style="color: var(--color-danger); font-weight: bold; margin-bottom: 10px;">
             These songs should NOT be played at any point during the wedding.
         </p>
         <div class="table-scroll">
@@ -92,8 +92,8 @@
             </thead>
             <tbody>
                 {% for song in do_not_play %}
-                <tr style="background: #fdf0ef;">
-                    <td style="color: #c0392b; font-weight: bold;">{{ song.title }}</td>
+                <tr style="background: var(--color-danger-bg);">
+                    <td style="color: var(--color-danger); font-weight: bold;">{{ song.title }}</td>
                     <td>{{ song.artist or '-' }}</td>
                     <td>{{ song.notes or '-' }}</td>
                 </tr>

@@ -38,7 +38,7 @@
         <div class="module-section" style="margin: 1rem 0;">
             <h3>Sample Wording Templates</h3>
             {% for style, text in unplugged_templates %}
-            <div style="padding: 0.75rem; margin-bottom: 0.5rem; background: var(--color-card-bg); border-radius: 8px; border: 1px solid var(--color-border);">
+            <div style="padding: 0.75rem; margin-bottom: 0.5rem; background: var(--color-bg); border-radius: 8px; border: 1px solid var(--color-border);">
                 <strong>{{ style|title }}:</strong>
                 <p style="margin: 0.25rem 0 0; font-style: italic; color: var(--color-text-muted);">{{ text }}</p>
                 <button type="button" class="btn-small btn-secondary" style="margin-top: 0.5rem;" onclick="document.querySelector('textarea[name=unplugged_message]').value = '{{ text|replace("'", "\\'") }}'">Use This</button>

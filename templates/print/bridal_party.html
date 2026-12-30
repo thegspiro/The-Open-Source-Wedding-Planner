@@ -47,7 +47,7 @@
             color: var(--primary); letter-spacing: 2px; margin-bottom: 4px;
         }
         .print-header .wedding-date {
-            font-size: 12px; color: #999; letter-spacing: 1px; text-transform: uppercase;
+            font-size: 12px; color: #666; letter-spacing: 1px; text-transform: uppercase;
         }
 
         .section-title {
@@ -105,13 +105,13 @@
 
         .member-order {
             font-size: 10px;
-            color: #aaa;
+            color: #666;
             margin-top: 4px;
         }
 
         .responsibilities {
             font-size: 11px;
-            color: #777;
+            color: #666;
             font-style: italic;
             margin-top: 4px;
             padding-top: 4px;
@@ -119,12 +119,12 @@
         }
 
         .footer-note {
-            text-align: center; font-size: 10px; color: #ccc; margin-top: 30px;
+            text-align: center; font-size: 10px; color: #666; margin-top: 30px;
             padding-top: 12px; border-top: 1px solid var(--secondary); letter-spacing: 0.5px;
         }
 
         .empty-message {
-            text-align: center; color: #999; font-style: italic; padding: 30px 20px;
+            text-align: center; color: #666; font-style: italic; padding: 30px 20px;
         }
 
         @page { size: letter; margin: 0.6in 0.5in; }
@@ -171,7 +171,7 @@
         <div class="monogram">{{ wedding.branding.monogram_text }}</div>
         {% endif %}
         <h1>Wedding Party</h1>
-        <div style="font-family: var(--heading-font); font-size: 14px; color: #777; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
+        <div style="font-family: var(--heading-font); font-size: 14px; color: #666; margin-bottom: 4px;">{{ wedding.couple_names }}</div>
         {% if wedding.wedding_date %}
         <div class="wedding-date">{{ wedding.wedding_date.strftime('%A, %B %d, %Y') }}</div>
         {% endif %}
@@ -185,7 +185,7 @@
         {% for member in members|sort(attribute='processional_order') %}
         <div class="member-card">
             <div class="member-role">{{ member.role or 'Attendant' }}</div>
-            <div class="member-name">{{ member.name }}{% if member.name_pronunciation %} <span style="font-size: 11px; color: #999; font-style: italic; font-family: var(--body-font);">({{ member.name_pronunciation }})</span>{% endif %}</div>
+            <div class="member-name">{{ member.name }}{% if member.name_pronunciation %} <span style="font-size: 11px; color: #666; font-style: italic; font-family: var(--body-font);">({{ member.name_pronunciation }})</span>{% endif %}</div>
             {% if member.phone %}
             <div class="member-detail"><strong>Phone:</strong> {{ member.phone }}</div>
             {% endif %}

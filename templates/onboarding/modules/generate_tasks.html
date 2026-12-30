@@ -47,8 +47,8 @@
 
             <div style="display: flex; flex-direction: column; gap: 0.5rem;">
                 {% for task in tasks %}
-                <label style="display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.65rem 0.75rem; border: 1px solid var(--color-border-light); border-radius: var(--radius-sm); cursor: pointer; transition: all 0.15s; {% if task.is_overdue %}background: var(--color-warning-bg); border-color: #e8dcc4;{% endif %}"
-                       onmouseover="this.style.borderColor='var(--color-primary-light)'" onmouseout="this.style.borderColor='{% if task.is_overdue %}#e8dcc4{% else %}var(--color-border-light){% endif %}'">
+                <label style="display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.65rem 0.75rem; border: 1px solid var(--color-border-light); border-radius: var(--radius-sm); cursor: pointer; transition: all 0.15s; {% if task.is_overdue %}background: var(--color-warning-bg); border-color: var(--color-border);{% endif %}"
+                       onmouseover="this.style.borderColor='var(--color-primary-light)'" onmouseout="this.style.borderColor='{% if task.is_overdue %}var(--color-border){% else %}var(--color-border-light){% endif %}'">
                     <input type="checkbox" name="task_ids" value="{{ task.idx }}"
                            class="task-checkbox"
                            data-overdue="{{ 'true' if task.is_overdue else 'false' }}"

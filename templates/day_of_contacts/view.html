@@ -95,7 +95,7 @@
             </button>
         </form>
         <div style="flex: 1;">
-            <strong {% if t.completed %}style="text-decoration: line-through; opacity: 0.6;"{% endif %}>{{ t.task }}</strong>
+            <strong {% if t.completed %}style="text-decoration: line-through; opacity: 0.85;"{% endif %}>{{ t.task }}</strong>
             {% if t.assigned_to %}<br><small>Assigned to: {{ t.assigned_to }}</small>{% endif %}
             {% if t.timing %}<small> | {{ t.timing }}</small>{% endif %}
         </div>
