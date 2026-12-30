@@ -1,58 +1,62 @@
 {% extends "base.html" %}
-{% block title %}Add Tip - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Tip - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Tip</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Tip</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('tips_edit', wedding_id=wedding.id, tip_id=item.id) if item else url_for('tips_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="recipient">Recipient *</label>
-            <input type="text" name="recipient" required placeholder="e.g., Lead Photographer, DJ, Catering Staff" id="recipient">
+            <input type="text" name="recipient" required placeholder="e.g., Lead Photographer, DJ, Catering Staff" id="recipient" value="{{ values['recipient'] }}">
         </div>
         <div class="form-group">
             <label for="service-category">Service Category</label>
             <select name="service_category" id="service-category">
                 <option value="">-- Select --</option>
-                <option value="photography">Photography / Videography</option>
-                <option value="catering">Catering / Banquet Staff</option>
-                <option value="music">DJ / Band</option>
-                <option value="beauty">Hair & Makeup</option>
-                <option value="transportation">Transportation / Valet</option>
-                <option value="venue">Venue Coordinator</option>
-                <option value="planner">Wedding Planner</option>
-                <option value="officiant">Officiant</option>
-                <option value="florist">Florist / Decor</option>
-                <option value="cake">Baker / Cake</option>
-                <option value="other">Other</option>
+                <option value="photography"{% if values['service_category'] == 'photography' %} selected{% endif %}>Photography / Videography</option>
+                <option value="catering"{% if values['service_category'] == 'catering' %} selected{% endif %}>Catering / Banquet Staff</option>
+                <option value="music"{% if values['service_category'] == 'music' %} selected{% endif %}>DJ / Band</option>
+                <option value="beauty"{% if values['service_category'] == 'beauty' %} selected{% endif %}>Hair & Makeup</option>
+                <option value="transportation"{% if values['service_category'] == 'transportation' %} selected{% endif %}>Transportation / Valet</option>
+                <option value="venue"{% if values['service_category'] == 'venue' %} selected{% endif %}>Venue Coordinator</option>
+                <option value="planner"{% if values['service_category'] == 'planner' %} selected{% endif %}>Wedding Planner</option>
+                <option value="officiant"{% if values['service_category'] == 'officiant' %} selected{% endif %}>Officiant</option>
+                <option value="florist"{% if values['service_category'] == 'florist' %} selected{% endif %}>Florist / Decor</option>
+                <option value="cake"{% if values['service_category'] == 'cake' %} selected{% endif %}>Baker / Cake</option>
+                <option value="other"{% if values['service_category'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['service_category'], ['', 'photography', 'catering', 'music', 'beauty', 'transportation', 'venue', 'planner', 'officiant', 'florist', 'cake', 'other']) }}
             </select>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="suggested-amount">Suggested Amount ($)</label>
-                <input type="number" name="suggested_amount" step="1" min="0" placeholder="e.g., 150" id="suggested-amount">
+                <input type="number" name="suggested_amount" step="any" min="0" placeholder="e.g., 150" id="suggested-amount" value="{{ values['suggested_amount'] }}">
             </div>
             <div class="form-group">
                 <label for="actual-amount">Actual Amount ($)</label>
-                <input type="number" name="actual_amount" step="1" min="0" id="actual-amount">
+                <input type="number" name="actual_amount" step="any" min="0" id="actual-amount" value="{{ values['actual_amount'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="payment-method">Payment Method</label>
             <select name="payment_method" id="payment-method">
-                <option value="cash">Cash (in envelope)</option>
-                <option value="check">Check</option>
-                <option value="venmo">Venmo / Digital</option>
-                <option value="other">Other</option>
+                <option value="cash"{% if values['payment_method'] == 'cash' %} selected{% endif %}>Cash (in envelope)</option>
+                <option value="check"{% if values['payment_method'] == 'check' %} selected{% endif %}>Check</option>
+                <option value="venmo"{% if values['payment_method'] == 'venmo' %} selected{% endif %}>Venmo / Digital</option>
+                <option value="other"{% if values['payment_method'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['payment_method'], ['cash', 'check', 'venmo', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="e.g., Hand to lead photographer at end of reception" id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="e.g., Hand to lead photographer at end of reception" id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Tip</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Tip' }}</button>
             <a href="{{ url_for('tips_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

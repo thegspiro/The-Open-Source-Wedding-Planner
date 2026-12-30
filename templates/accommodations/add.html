@@ -1,78 +1,81 @@
 {% extends "base.html" %}
 
-{% block title %}Add Accommodation - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Accommodation - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Accommodation / Transportation</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Accommodation / Transportation</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('accommodations_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('accommodations_edit', wedding_id=wedding.id, item_id=item.id) if item else url_for('accommodations_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="accommodation-type">Type *</label>
             <select name="accommodation_type" required id="accommodation-type">
                 <option value="">-- Select --</option>
-                <option value="hotel_block">Hotel Block</option>
-                <option value="recommended_hotel">Recommended Hotel</option>
-                <option value="transportation">Transportation</option>
-                <option value="parking">Parking</option>
+                <option value="hotel_block"{% if values['accommodation_type'] == 'hotel_block' %} selected{% endif %}>Hotel Block</option>
+                <option value="recommended_hotel"{% if values['accommodation_type'] == 'recommended_hotel' %} selected{% endif %}>Recommended Hotel</option>
+                <option value="transportation"{% if values['accommodation_type'] == 'transportation' %} selected{% endif %}>Transportation</option>
+                <option value="parking"{% if values['accommodation_type'] == 'parking' %} selected{% endif %}>Parking</option>
+                {{ kept_option(item, values['accommodation_type'], ['', 'hotel_block', 'recommended_hotel', 'transportation', 'parking']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="name">Name *</label>
-            <input type="text" name="name" required placeholder="e.g., Marriott Downtown" id="name">
+            <input type="text" name="name" required placeholder="e.g., Marriott Downtown" id="name" value="{{ values['name'] }}">
         </div>
         <div class="form-group">
             <label for="address">Address</label>
-            <textarea name="address" rows="2" placeholder="Full address" id="address"></textarea>
+            <textarea name="address" rows="2" placeholder="Full address" id="address">{{ values['address'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="phone">Phone</label>
-            <input type="text" name="phone" placeholder="Phone number" id="phone">
+            <input type="text" name="phone" placeholder="Phone number" id="phone" value="{{ values['phone'] }}">
         </div>
         <div class="form-group">
             <label for="website">Website</label>
-            <input type="url" name="website" placeholder="https://example.com" id="website">
+            <input type="url" name="website" placeholder="https://example.com" id="website" value="{{ values['website'] }}">
         </div>
         <div class="form-group">
             <label for="block-code">Block Code</label>
-            <input type="text" name="block_code" placeholder="e.g., SMITH2026" id="block-code">
+            <input type="text" name="block_code" placeholder="e.g., SMITH2026" id="block-code" value="{{ values['block_code'] }}">
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="rate">Rate</label>
-                <input type="text" name="rate" placeholder="e.g., $149/night" id="rate">
+                <input type="text" name="rate" placeholder="e.g., $149/night" id="rate" value="{{ values['rate'] }}">
             </div>
             <div class="form-group">
                 <label for="rooms-reserved">Rooms Reserved</label>
-                <input type="number" name="rooms_reserved" min="0" placeholder="e.g., 20" id="rooms-reserved">
+                <input type="number" name="rooms_reserved" min="0" placeholder="e.g., 20" id="rooms-reserved" value="{{ values['rooms_reserved'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="deadline">Deadline</label>
-            <input type="date" name="deadline" id="deadline">
+            <input type="date" name="deadline" id="deadline" value="{{ values['deadline'] }}">
         </div>
 
         <h2>Welcome / Gift Bags</h2>
         <p class="form-help">Track welcome bags or gifts placed in guest hotel rooms.</p>
         <div class="form-group">
             <label>
-                <input type="checkbox" name="welcome_bag" id="welcome-bag">
+                <input type="checkbox" name="welcome_bag" id="welcome-bag"{% if values['welcome_bag'] %} checked{% endif %}>
                 Providing Welcome Bags
             </label>
         </div>
         <div class="form-group">
             <label for="welcome-bag-items">Welcome Bag Contents</label>
-            <textarea name="welcome_bag_items" rows="3" placeholder="e.g., Water bottles, snacks, local map, itinerary card, hangover kit" id="welcome-bag-items"></textarea>
+            <textarea name="welcome_bag_items" rows="3" placeholder="e.g., Water bottles, snacks, local map, itinerary card, hangover kit" id="welcome-bag-items">{{ values['welcome_bag_items'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes"></textarea>
+            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes">{{ values['notes'] }}</textarea>
         </div>
 
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Item</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Item' }}</button>
             <a href="{{ url_for('accommodations_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

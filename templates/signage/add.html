@@ -1,72 +1,76 @@
 {% extends "base.html" %}
-{% block title %}Add Sign - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Sign - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Sign</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Sign</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('signage_edit', wedding_id=wedding.id, item_id=item.id) if item else url_for('signage_add', wedding_id=wedding.id) }}">
         <div class="form-row">
             <div class="form-group">
                 <label for="name">Sign Name *</label>
-                <input type="text" name="name" required placeholder="e.g., Welcome Sign" id="name">
+                <input type="text" name="name" required placeholder="e.g., Welcome Sign" id="name" value="{{ values['name'] }}">
             </div>
             <div class="form-group">
                 <label for="category">Category *</label>
                 <select name="category" required id="category">
                     <option value="">-- Select --</option>
-                    <option value="ceremony">Ceremony</option>
-                    <option value="reception">Reception</option>
-                    <option value="directional">Directional</option>
-                    <option value="informational">Informational</option>
-                    <option value="other">Other</option>
+                    <option value="ceremony"{% if values['category'] == 'ceremony' %} selected{% endif %}>Ceremony</option>
+                    <option value="reception"{% if values['category'] == 'reception' %} selected{% endif %}>Reception</option>
+                    <option value="directional"{% if values['category'] == 'directional' %} selected{% endif %}>Directional</option>
+                    <option value="informational"{% if values['category'] == 'informational' %} selected{% endif %}>Informational</option>
+                    <option value="other"{% if values['category'] == 'other' %} selected{% endif %}>Other</option>
+                    {{ kept_option(item, values['category'], ['', 'ceremony', 'reception', 'directional', 'informational', 'other']) }}
                 </select>
             </div>
         </div>
         <div class="form-group">
             <label for="description">Description</label>
-            <textarea name="description" rows="2" placeholder="What does this sign say or show?" id="description"></textarea>
+            <textarea name="description" rows="2" placeholder="What does this sign say or show?" id="description">{{ values['description'] }}</textarea>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="location">Location</label>
-                <input type="text" name="location" placeholder="Where will it be placed?" id="location">
+                <input type="text" name="location" placeholder="Where will it be placed?" id="location" value="{{ values['location'] }}">
             </div>
             <div class="form-group">
                 <label for="size">Size</label>
-                <input type="text" name="size" placeholder="e.g., 24x36, 8.5x11" id="size">
+                <input type="text" name="size" placeholder="e.g., 24x36, 8.5x11" id="size" value="{{ values['size'] }}">
             </div>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="material">Material</label>
-                <input type="text" name="material" placeholder="e.g., acrylic, chalkboard, printed" id="material">
+                <input type="text" name="material" placeholder="e.g., acrylic, chalkboard, printed" id="material" value="{{ values['material'] }}">
             </div>
             <div class="form-group">
                 <label for="vendor">Vendor / Made By</label>
-                <input type="text" name="vendor" placeholder="Who is making it?" id="vendor">
+                <input type="text" name="vendor" placeholder="Who is making it?" id="vendor" value="{{ values['vendor'] }}">
             </div>
             <div class="form-group">
                 <label for="cost">Cost ($)</label>
-                <input type="number" name="cost" step="0.01" min="0" id="cost">
+                <input type="number" name="cost" step="any" min="0" id="cost" value="{{ values['cost'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="status">Status</label>
             <select name="status" id="status">
-                <option value="needed">Needed</option>
-                <option value="ordered">Ordered</option>
-                <option value="received">Received</option>
-                <option value="placed">Placed</option>
+                <option value="needed"{% if values['status'] == 'needed' %} selected{% endif %}>Needed</option>
+                <option value="ordered"{% if values['status'] == 'ordered' %} selected{% endif %}>Ordered</option>
+                <option value="received"{% if values['status'] == 'received' %} selected{% endif %}>Received</option>
+                <option value="placed"{% if values['status'] == 'placed' %} selected{% endif %}>Placed</option>
+                {{ kept_option(item, values['status'], ['needed', 'ordered', 'received', 'placed']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="Additional notes" id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="Additional notes" id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Sign</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Sign' }}</button>
             <a href="{{ url_for('signage_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

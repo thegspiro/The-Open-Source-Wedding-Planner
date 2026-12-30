@@ -1,0 +1,5 @@
+{# Keeps a stored value the list doesn't offer (imports can save one, and older
+   rows may have none), so saving the form doesn't silently change it. #}
+{% macro kept_option(item, current, offered) %}
+{% if item and (current or '') not in offered %}<option value="{{ current or '' }}" selected>{{ current or '-- Not set --' }}</option>{% endif %}
+{% endmacro %}

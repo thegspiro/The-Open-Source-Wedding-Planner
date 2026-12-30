@@ -54,9 +54,12 @@
                     <td>{{ song.duration_minutes ~ ' min' if song.duration_minutes else '-' }}</td>
                     <td>{{ song.notes or '-' }}</td>
                     <td>
-                        <form method="POST" action="{{ url_for('music_delete', wedding_id=wedding.id, song_id=song.id) }}" class="form-inline">
-                            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this song?')">Delete</button>
-                        </form>
+                        <div class="row-actions">
+                            <a href="{{ url_for('music_edit', wedding_id=wedding.id, song_id=song.id) }}" class="btn-secondary btn-small">Edit</a>
+                            <form method="POST" action="{{ url_for('music_delete', wedding_id=wedding.id, song_id=song.id) }}" class="form-inline">
+                                <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this song?')">Delete</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}

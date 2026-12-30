@@ -1,42 +1,45 @@
 {% extends "base.html" %}
 
-{% block title %}Add Speech/Toast - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Speech/Toast - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Speech/Toast</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Speech/Toast</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('speeches_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('speeches_edit', wedding_id=wedding.id, speech_id=item.id) if item else url_for('speeches_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="speaker-name">Speaker Name *</label>
-            <input type="text" name="speaker_name" required placeholder="e.g., Best Man, Maid of Honor" id="speaker-name">
+            <input type="text" name="speaker_name" required placeholder="e.g., Best Man, Maid of Honor" id="speaker-name" value="{{ values['speaker_name'] }}">
         </div>
         <div class="form-group">
             <label for="speech-type">Type *</label>
             <select name="speech_type" required id="speech-type">
                 <option value="">-- Select --</option>
-                <option value="toast">Toast</option>
-                <option value="speech">Speech</option>
-                <option value="blessing">Blessing</option>
-                <option value="roast">Roast</option>
+                <option value="toast"{% if values['speech_type'] == 'toast' %} selected{% endif %}>Toast</option>
+                <option value="speech"{% if values['speech_type'] == 'speech' %} selected{% endif %}>Speech</option>
+                <option value="blessing"{% if values['speech_type'] == 'blessing' %} selected{% endif %}>Blessing</option>
+                <option value="roast"{% if values['speech_type'] == 'roast' %} selected{% endif %}>Roast</option>
+                {{ kept_option(item, values['speech_type'], ['', 'toast', 'speech', 'blessing', 'roast']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="order">Order</label>
-            <input type="number" name="order" min="0" placeholder="e.g., 1" id="order">
+            <input type="number" name="order" min="0" placeholder="e.g., 1" id="order" value="{{ values['order'] }}">
         </div>
         <div class="form-group">
             <label for="duration-minutes">Duration (minutes)</label>
-            <input type="number" name="duration_minutes" min="0" placeholder="e.g., 5" id="duration-minutes">
+            <input type="number" name="duration_minutes" min="0" placeholder="e.g., 5" id="duration-minutes" value="{{ values['duration_minutes'] }}">
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="4" placeholder="Any notes about the speech or toast..." id="notes"></textarea>
+            <textarea name="notes" rows="4" placeholder="Any notes about the speech or toast..." id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Speech</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Speech' }}</button>
             <a href="{{ url_for('speeches_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>
