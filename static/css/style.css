@@ -671,6 +671,7 @@ main {
     font-weight: 500;
     font-size: 0.9rem;
 }
+.form-group-label { margin-bottom: 0.4rem; font-weight: 500; font-size: 0.9rem; }
 .form-group input,
 .form-group textarea,
 .form-group select {
@@ -1149,7 +1150,25 @@ footer p { margin: 0; }
     margin-top: 0.5rem;
 }
 .user-type-card { cursor: pointer; }
-.user-type-card input[type="radio"] { display: none; }
+/* Hidden from view but still focusable, so the choice works by keyboard. */
+.user-type-card,
+.theme-card,
+.mode-card { position: relative; }
+.user-type-card input[type="radio"],
+.theme-card input[type="radio"],
+.mode-card input[type="radio"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+}
+.user-type-card input[type="radio"]:focus-visible + .user-type-content,
+.theme-card input[type="radio"]:focus-visible + .theme-preview,
+.mode-card input[type="radio"]:focus-visible + .mode-preview {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+}
 .user-type-content {
     border: 2px solid var(--color-border);
     border-radius: var(--radius-md);
