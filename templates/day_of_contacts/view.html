@@ -56,9 +56,12 @@
                 <td>{{ c.arrival_time or '-' }}</td>
                 <td>{{ c.setup_location or '-' }}</td>
                 <td>
-                    <form method="POST" action="{{ url_for('day_of_contacts_delete', wedding_id=wedding.id, contact_id=c.id) }}" class="form-inline">
-                        <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete?')">Delete</button>
-                    </form>
+                    <div class="row-actions">
+                        <a href="{{ url_for('day_of_contacts_edit', wedding_id=wedding.id, contact_id=c.id) }}" class="btn-secondary btn-small">Edit</a>
+                        <form method="POST" action="{{ url_for('day_of_contacts_delete', wedding_id=wedding.id, contact_id=c.id) }}" class="form-inline">
+                            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete?')">Delete</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             {% endfor %}

@@ -744,6 +744,7 @@ main.container { padding-top: 2rem; padding-bottom: 2rem; }
     color: var(--color-text-muted);
 }
 .form-actions { display: flex; gap: 0.75rem; margin-top: 2rem; }
+.row-actions { display: flex; gap: 0.4rem; align-items: center; }
 .form-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

@@ -199,3 +199,11 @@ class TestComments:
         db.session.commit()
         assert self._add(client, wid, "vendor", foreign.id).status_code == 404
         assert Comment.query.count() == before
+
+
+def test_every_checklist_line_can_be_picked_when_adding_stationery(owner):
+    import app as app_module
+    client, wid = owner
+    body = page(client, f"/wedding/{wid}/invitations/add")
+    for item_type in app_module.STATIONERY_ITEM_TYPES.values():
+        assert f'<option value="{item_type}"' in body

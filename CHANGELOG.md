@@ -14,12 +14,14 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
 
 - **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
+- **Edit buttons** for the 15 sections that could only add and delete: photo shots, music, flowers, stationery, accommodations, hair & makeup, contingency plans, tips, gifts, speeches, favors, signage, the wedding day packing list, day-of contacts and vendor quotes. Done, sent and packed marks are kept when an entry is edited. No schema change
 - **Wedding Details page** (`/wedding/<id>/details`, from the dashboard and All Modules): change the names, date, email and phone after setup. Owners can delete the wedding there after typing its names
 - **People**: add and remove people getting married. Guests, wedding party and attire linked to a removed person stay
 - **Wedding party**: edit and remove members
 - **Reception**: add and remove menu items and timeline items. Entrees become the meal choices on the online RSVP
 - **Ceremony**: add and remove readings, remove timeline items
 - **Tasks**: Clear Milestones button
+- **Invitations**: reception cards, table numbers, signs, favor tags and rehearsal invitations can be picked as a type, so every line of the stationery checklist can be ticked
 - **Comments** on vendors, tasks, expenses and guests, at the bottom of their edit pages. Deleting an item deletes its comments. No schema change for any of these
 
 ### Security
