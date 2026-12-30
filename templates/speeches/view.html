@@ -47,6 +47,7 @@
                     {% if speech.reviewed %}Reviewed{% else %}Mark Reviewed{% endif %}
                 </button>
             </form>
+            <a href="{{ url_for('speeches_edit', wedding_id=wedding.id, speech_id=speech.id) }}" class="btn-secondary btn-small">Edit</a>
             <form method="POST" action="{{ url_for('speeches_delete', wedding_id=wedding.id, speech_id=speech.id) }}" class="form-inline">
                 <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this speech?')">Delete</button>
             </form>

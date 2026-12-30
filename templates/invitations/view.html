@@ -46,9 +46,12 @@
                 {% endif %}
             </td>
             <td>
-                <form method="POST" action="{{ url_for('invitations_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
-                    <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this item?')">Delete</button>
-                </form>
+                <div class="row-actions">
+                    <a href="{{ url_for('invitations_edit', wedding_id=wedding.id, item_id=item.id) }}" class="btn-secondary btn-small">Edit</a>
+                    <form method="POST" action="{{ url_for('invitations_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
+                        <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this item?')">Delete</button>
+                    </form>
+                </div>
             </td>
         </tr>
         {% endfor %}

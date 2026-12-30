@@ -64,6 +64,7 @@
                         {% if shot.captured %}Captured{% else %}Not Captured{% endif %}
                     </button>
                 </form>
+                <a href="{{ url_for('photos_edit', wedding_id=wedding.id, shot_id=shot.id) }}" class="btn-secondary btn-small">Edit</a>
                 <form method="POST" action="{{ url_for('photos_delete', wedding_id=wedding.id, shot_id=shot.id) }}" class="form-inline">
                     <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this shot?')">Delete</button>
                 </form>

@@ -1,56 +1,59 @@
 {% extends "base.html" %}
 
-{% block title %}Add Song - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Song - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Song</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Song</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('music_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('music_edit', wedding_id=wedding.id, song_id=item.id) if item else url_for('music_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="title">Title *</label>
-            <input type="text" name="title" required placeholder="e.g., At Last" id="title">
+            <input type="text" name="title" required placeholder="e.g., At Last" id="title" value="{{ values['title'] }}">
         </div>
         <div class="form-group">
             <label for="artist">Artist</label>
-            <input type="text" name="artist" placeholder="e.g., Etta James" id="artist">
+            <input type="text" name="artist" placeholder="e.g., Etta James" id="artist" value="{{ values['artist'] }}">
         </div>
         <div class="form-group">
             <label for="moment">Moment</label>
             <select name="moment" id="moment">
                 <option value="">-- Select --</option>
-                <option value="processional">Processional</option>
-                <option value="recessional">Recessional</option>
-                <option value="first_dance">First Dance</option>
-                <option value="parent_dance">Parent Dance</option>
-                <option value="cake_cutting">Cake Cutting</option>
-                <option value="dinner">Dinner</option>
-                <option value="cocktail_hour">Cocktail Hour</option>
-                <option value="dancing">Dancing</option>
-                <option value="last_dance">Last Dance</option>
-                <option value="do_not_play">Do Not Play</option>
-                <option value="other">Other</option>
+                <option value="processional"{% if values['moment'] == 'processional' %} selected{% endif %}>Processional</option>
+                <option value="recessional"{% if values['moment'] == 'recessional' %} selected{% endif %}>Recessional</option>
+                <option value="first_dance"{% if values['moment'] == 'first_dance' %} selected{% endif %}>First Dance</option>
+                <option value="parent_dance"{% if values['moment'] == 'parent_dance' %} selected{% endif %}>Parent Dance</option>
+                <option value="cake_cutting"{% if values['moment'] == 'cake_cutting' %} selected{% endif %}>Cake Cutting</option>
+                <option value="dinner"{% if values['moment'] == 'dinner' %} selected{% endif %}>Dinner</option>
+                <option value="cocktail_hour"{% if values['moment'] == 'cocktail_hour' %} selected{% endif %}>Cocktail Hour</option>
+                <option value="dancing"{% if values['moment'] == 'dancing' %} selected{% endif %}>Dancing</option>
+                <option value="last_dance"{% if values['moment'] == 'last_dance' %} selected{% endif %}>Last Dance</option>
+                <option value="do_not_play"{% if values['moment'] == 'do_not_play' %} selected{% endif %}>Do Not Play</option>
+                <option value="other"{% if values['moment'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['moment'], ['', 'processional', 'recessional', 'first_dance', 'parent_dance', 'cake_cutting', 'dinner', 'cocktail_hour', 'dancing', 'last_dance', 'do_not_play', 'other']) }}
             </select>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="duration-minutes">Duration (minutes)</label>
-                <input type="number" name="duration_minutes" step="0.1" min="0" placeholder="e.g., 3.5" id="duration-minutes">
+                <input type="number" name="duration_minutes" step="any" min="0" placeholder="e.g., 3.5" id="duration-minutes" value="{{ values['duration_minutes'] }}">
             </div>
             <div class="form-group">
                 <label for="spotify-url">Spotify URL</label>
-                <input type="url" name="spotify_url" placeholder="https://open.spotify.com/track/..." id="spotify-url">
+                <input type="url" name="spotify_url" placeholder="https://open.spotify.com/track/..." id="spotify-url" value="{{ values['spotify_url'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="3" placeholder="Any additional details about this song..." id="notes"></textarea>
+            <textarea name="notes" rows="3" placeholder="Any additional details about this song..." id="notes">{{ values['notes'] }}</textarea>
         </div>
 
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Song</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Song' }}</button>
             <a href="{{ url_for('music_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

@@ -55,9 +55,12 @@
                     </form>
                 </td>
                 <td>
-                    <form method="POST" action="{{ url_for('gifts_delete', wedding_id=wedding.id, gift_id=gift.id) }}" class="form-inline">
-                        <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete?')">Delete</button>
-                    </form>
+                    <div class="row-actions">
+                        <a href="{{ url_for('gifts_edit', wedding_id=wedding.id, gift_id=gift.id) }}" class="btn-secondary btn-small">Edit</a>
+                        <form method="POST" action="{{ url_for('gifts_delete', wedding_id=wedding.id, gift_id=gift.id) }}" class="form-inline">
+                            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete?')">Delete</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             {% endfor %}

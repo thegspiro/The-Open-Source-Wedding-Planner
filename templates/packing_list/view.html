@@ -42,6 +42,7 @@
             {% if item.assigned_to %}<small> ({{ item.assigned_to }})</small>{% endif %}
             {% if item.notes %}<br><small class="expense-note">{{ item.notes }}</small>{% endif %}
         </div>
+        <a href="{{ url_for('packing_list_edit', wedding_id=wedding.id, item_id=item.id) }}" class="btn-secondary btn-small">Edit</a>
         <form method="POST" action="{{ url_for('packing_list_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
             <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete?')">Delete</button>
         </form>

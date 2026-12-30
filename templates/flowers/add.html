@@ -1,57 +1,60 @@
 {% extends "base.html" %}
 
-{% block title %}Add Flowers & Decor - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Flowers & Decor - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Flowers & Decor Item</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Flowers & Decor Item</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('flowers_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('flowers_edit', wedding_id=wedding.id, item_id=item.id) if item else url_for('flowers_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="item-type">Item Type *</label>
             <select name="item_type" required id="item-type">
                 <option value="">-- Select --</option>
-                <option value="bouquet">Bouquet</option>
-                <option value="boutonniere">Boutonniere</option>
-                <option value="corsage">Corsage</option>
-                <option value="centerpiece">Centerpiece</option>
-                <option value="arch_altar">Arch / Altar</option>
-                <option value="aisle_decor">Aisle Decor</option>
-                <option value="cake_flowers">Cake Flowers</option>
-                <option value="reception_decor">Reception Decor</option>
-                <option value="other">Other</option>
+                <option value="bouquet"{% if values['item_type'] == 'bouquet' %} selected{% endif %}>Bouquet</option>
+                <option value="boutonniere"{% if values['item_type'] == 'boutonniere' %} selected{% endif %}>Boutonniere</option>
+                <option value="corsage"{% if values['item_type'] == 'corsage' %} selected{% endif %}>Corsage</option>
+                <option value="centerpiece"{% if values['item_type'] == 'centerpiece' %} selected{% endif %}>Centerpiece</option>
+                <option value="arch_altar"{% if values['item_type'] == 'arch_altar' %} selected{% endif %}>Arch / Altar</option>
+                <option value="aisle_decor"{% if values['item_type'] == 'aisle_decor' %} selected{% endif %}>Aisle Decor</option>
+                <option value="cake_flowers"{% if values['item_type'] == 'cake_flowers' %} selected{% endif %}>Cake Flowers</option>
+                <option value="reception_decor"{% if values['item_type'] == 'reception_decor' %} selected{% endif %}>Reception Decor</option>
+                <option value="other"{% if values['item_type'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['item_type'], ['', 'bouquet', 'boutonniere', 'corsage', 'centerpiece', 'arch_altar', 'aisle_decor', 'cake_flowers', 'reception_decor', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="recipient">Recipient</label>
-            <input type="text" name="recipient" placeholder="e.g., Bride, Mother of the Groom" id="recipient">
+            <input type="text" name="recipient" placeholder="e.g., Bride, Mother of the Groom" id="recipient" value="{{ values['recipient'] }}">
         </div>
         <div class="form-group">
             <label for="flowers">Flowers</label>
-            <textarea name="flowers" rows="3" placeholder="Describe flower types, e.g., white roses, baby's breath, eucalyptus" id="flowers"></textarea>
+            <textarea name="flowers" rows="3" placeholder="Describe flower types, e.g., white roses, baby's breath, eucalyptus" id="flowers">{{ values['flowers'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="colors">Colors</label>
-            <input type="text" name="colors" placeholder="e.g., blush pink, ivory, sage green" id="colors">
+            <input type="text" name="colors" placeholder="e.g., blush pink, ivory, sage green" id="colors" value="{{ values['colors'] }}">
         </div>
         <div class="form-group">
             <label for="quantity">Quantity</label>
-            <input type="number" name="quantity" min="1" value="1" id="quantity">
+            <input type="number" name="quantity" min="1" value="{{ values['quantity']|default('1') }}" id="quantity">
         </div>
         <div class="form-group">
             <label for="cost">Cost per Item ($)</label>
-            <input type="number" name="cost" step="0.01" min="0" placeholder="e.g., 150.00" id="cost">
+            <input type="number" name="cost" step="any" min="0" placeholder="e.g., 150.00" id="cost" value="{{ values['cost'] }}">
             <p class="form-help">This cost will appear in your wedding budget.</p>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes"></textarea>
+            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes">{{ values['notes'] }}</textarea>
         </div>
 
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Item</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Item' }}</button>
             <a href="{{ url_for('flowers_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

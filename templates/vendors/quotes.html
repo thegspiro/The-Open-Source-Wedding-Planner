@@ -44,9 +44,12 @@
                     </form>
                 </td>
                 <td>
-                    <form method="POST" action="{{ url_for('vendor_quote_delete', wedding_id=wedding.id, quote_id=quote.id) }}" class="form-inline">
-                        <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this quote?')">Delete</button>
-                    </form>
+                    <div class="row-actions">
+                        <a href="{{ url_for('vendor_quote_edit', wedding_id=wedding.id, quote_id=quote.id) }}" class="btn-secondary btn-small">Edit</a>
+                        <form method="POST" action="{{ url_for('vendor_quote_delete', wedding_id=wedding.id, quote_id=quote.id) }}" class="form-inline">
+                            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this quote?')">Delete</button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             {% endfor %}

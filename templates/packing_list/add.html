@@ -1,41 +1,44 @@
 {% extends "base.html" %}
-{% block title %}Add Packing Item - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Packing Item - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Packing Item</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Packing Item</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('packing_list_edit', wedding_id=wedding.id, item_id=item.id) if item else url_for('packing_list_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="item-name">Item Name *</label>
-            <input type="text" name="item_name" required placeholder="e.g., Wedding rings" id="item-name">
+            <input type="text" name="item_name" required placeholder="e.g., Wedding rings" id="item-name" value="{{ values['item_name'] }}">
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="category">Category</label>
                 <select name="category" id="category">
-                    <option value="documents">Documents & Paperwork</option>
-                    <option value="ceremony">Ceremony Items</option>
-                    <option value="reception">Reception Items</option>
-                    <option value="attire">Attire & Clothing</option>
-                    <option value="accessories">Accessories & Jewelry</option>
-                    <option value="personal">Personal Items</option>
-                    <option value="gifts">Gifts & Cards</option>
-                    <option value="other">Other</option>
+                    <option value="documents"{% if values['category'] == 'documents' %} selected{% endif %}>Documents & Paperwork</option>
+                    <option value="ceremony"{% if values['category'] == 'ceremony' %} selected{% endif %}>Ceremony Items</option>
+                    <option value="reception"{% if values['category'] == 'reception' %} selected{% endif %}>Reception Items</option>
+                    <option value="attire"{% if values['category'] == 'attire' %} selected{% endif %}>Attire & Clothing</option>
+                    <option value="accessories"{% if values['category'] == 'accessories' %} selected{% endif %}>Accessories & Jewelry</option>
+                    <option value="personal"{% if values['category'] == 'personal' %} selected{% endif %}>Personal Items</option>
+                    <option value="gifts"{% if values['category'] == 'gifts' %} selected{% endif %}>Gifts & Cards</option>
+                    <option value="other"{% if values['category'] == 'other' %} selected{% endif %}>Other</option>
+                    {{ kept_option(item, values['category'], ['documents', 'ceremony', 'reception', 'attire', 'accessories', 'personal', 'gifts', 'other']) }}
                 </select>
             </div>
             <div class="form-group">
                 <label for="assigned-to">Assigned To</label>
-                <input type="text" name="assigned_to" placeholder="Who is responsible for bringing it?" id="assigned-to">
+                <input type="text" name="assigned_to" placeholder="Who is responsible for bringing it?" id="assigned-to" value="{{ values['assigned_to'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="Additional details" id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="Additional details" id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Item</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Item' }}</button>
             <a href="{{ url_for('packing_list_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

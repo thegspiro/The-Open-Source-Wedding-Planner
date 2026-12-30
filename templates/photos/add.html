@@ -1,48 +1,52 @@
 {% extends "base.html" %}
-{% block title %}Add Shot - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Shot - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Shot</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Shot</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('photos_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('photos_edit', wedding_id=wedding.id, shot_id=item.id) if item else url_for('photos_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="category">Category</label>
             <select id="category" name="category">
-                <option value="getting_ready">Getting Ready</option>
-                <option value="ceremony">Ceremony</option>
-                <option value="portraits">Portraits</option>
-                <option value="reception">Reception</option>
-                <option value="detail">Detail</option>
+                <option value="getting_ready"{% if values['category'] == 'getting_ready' %} selected{% endif %}>Getting Ready</option>
+                <option value="ceremony"{% if values['category'] == 'ceremony' %} selected{% endif %}>Ceremony</option>
+                <option value="portraits"{% if values['category'] == 'portraits' %} selected{% endif %}>Portraits</option>
+                <option value="reception"{% if values['category'] == 'reception' %} selected{% endif %}>Reception</option>
+                <option value="detail"{% if values['category'] == 'detail' %} selected{% endif %}>Detail</option>
+                {{ kept_option(item, values['category'], ['getting_ready', 'ceremony', 'portraits', 'reception', 'detail']) }}
             </select>
         </div>
 
         <div class="form-group">
             <label for="description">Description *</label>
-            <textarea id="description" name="description" rows="3" required></textarea>
+            <textarea id="description" name="description" rows="3" required>{{ values['description'] }}</textarea>
         </div>
 
         <div class="form-group">
             <label for="people">People</label>
-            <input type="text" id="people" name="people">
+            <input type="text" id="people" name="people" value="{{ values['people'] }}">
         </div>
 
         <div class="form-group">
             <label for="priority">Priority</label>
             <select id="priority" name="priority">
-                <option value="must_have">Must Have</option>
-                <option value="nice_to_have">Nice to Have</option>
+                <option value="must_have"{% if values['priority'] == 'must_have' %} selected{% endif %}>Must Have</option>
+                <option value="nice_to_have"{% if values['priority'] == 'nice_to_have' %} selected{% endif %}>Nice to Have</option>
+                {{ kept_option(item, values['priority'], ['must_have', 'nice_to_have']) }}
             </select>
         </div>
 
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea id="notes" name="notes" rows="3"></textarea>
+            <textarea id="notes" name="notes" rows="3">{{ values['notes'] }}</textarea>
         </div>
 
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Shot</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Shot' }}</button>
             <a href="{{ url_for('photos_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>
