@@ -36,7 +36,8 @@
 {% if g.wedding_role == 'owner' %}
 <div class="form-container" style="margin-top: 2rem;">
     <h2>Delete This Wedding</h2>
-    <p>This erases the guest list, budget, vendors, tasks and everything else in this wedding for everyone who shares it. It cannot be undone. <a href="{{ url_for('export_wedding_json', wedding_id=wedding.id) }}">Download a copy</a> first if you might want anything back.</p>
+    <p>This erases the guest list, budget, vendors, tasks and everything else in this wedding for everyone who shares it. It cannot be undone.</p>
+    <p class="form-help" style="margin-bottom: 1rem;"><a href="{{ url_for('export_wedding_json', wedding_id=wedding.id) }}">Download a copy</a> first if you might want anything back.</p>
     <form method="POST" action="{{ url_for('delete_wedding', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="confirm_name">Type <strong>{{ wedding.couple_names }}</strong> to confirm</label>

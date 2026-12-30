@@ -173,7 +173,7 @@
     <div class="info-card" style="margin-top: 1.5rem;">
         <h3>Add a Reading</h3>
         <form method="POST" action="{{ url_for('ceremony_reading_add', wedding_id=wedding.id) }}">
-            <input type="hidden" name="order" value="{{ readings|length + 1 }}">
+            <input type="hidden" id="reading-order" name="order" value="{{ readings|length + 1 }}">
             <div class="form-group">
                 <label for="reading-title">Title *</label>
                 <input type="text" id="reading-title" name="title" maxlength="200" required>

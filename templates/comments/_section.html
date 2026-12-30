@@ -14,8 +14,8 @@
     <p class="empty-message">No comments yet. Everyone who can see this wedding can read them.</p>
     {% endfor %}
     <form method="POST" action="{{ url_for('comment_add', wedding_id=wedding.id) }}">
-        <input type="hidden" name="entity_type" value="{{ comment_type }}">
-        <input type="hidden" name="entity_id" value="{{ comment_id }}">
+        <input type="hidden" id="comment-entity-type" name="entity_type" value="{{ comment_type }}">
+        <input type="hidden" id="comment-entity-id" name="entity_id" value="{{ comment_id }}">
         <div class="form-group">
             <label for="comment-content">Add a comment</label>
             <textarea id="comment-content" name="content" rows="2" maxlength="5000" required></textarea>

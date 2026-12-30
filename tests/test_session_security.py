@@ -157,6 +157,15 @@ class TestRegistrationEmailValidation:
 class TestSafeRedirect:
     """Referer is attacker-controlled and must not steer a redirect off-site."""
 
+    @pytest.fixture(autouse=True)
+    def commented_task(self, seed_data):
+        """comment_add redirects only for an item that exists in the wedding."""
+        from datetime import datetime
+        from models import db, Task
+        db.session.add(Task(id=1, wedding_id=seed_data["wedding_id"], title="T",
+                            due_date=datetime(2030, 1, 1)))
+        db.session.commit()
+
     def test_offsite_referer_is_ignored(self, client, seed_data):
         with client.session_transaction() as sess:
             sess["user_id"] = seed_data["user_id"]
@@ -168,6 +177,7 @@ class TestSafeRedirect:
             follow_redirects=False)
 
         location = resp.headers.get("Location", "")
+        assert resp.status_code == 302
         assert "evil.example.com" not in location
 
     def test_same_host_referer_is_honoured(self, client, seed_data):
