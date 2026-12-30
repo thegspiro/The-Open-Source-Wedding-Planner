@@ -67,7 +67,7 @@
                     </li>
                 {% else %}
                     <li><a href="{{ url_for('login') }}">Log In</a></li>
-                    <li><a href="{{ url_for('register') }}">Sign Up</a></li>
+                    {% if registration_open() %}<li><a href="{{ url_for('register') }}">Sign Up</a></li>{% endif %}
                 {% endif %}
                 </ul>
             </div>

@@ -23,7 +23,8 @@
             </div>
         </form>
 
-        <p class="auth-link">Don't have an account? <a href="{{ url_for('register') }}">Create one</a></p>
+        <p class="auth-link"><a href="{{ url_for('forgot_password') }}">Forgot your password?</a></p>
+        {% if registration_open() %}<p class="auth-link">Don't have an account? <a href="{{ url_for('register') }}">Create one</a></p>{% endif %}
     </div>
 </div>
 {% endblock %}

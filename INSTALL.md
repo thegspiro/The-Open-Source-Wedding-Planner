@@ -66,6 +66,15 @@ cp .env.example .env
 | `SECRET_KEY` | Flask session signing key. Required: the container will not start with an example value | none |
 | `SECRET_KEY_FILE` | Path to a file holding the key, for Docker secrets (for example `/run/secrets/secret_key`). Used when `SECRET_KEY` is unset, empty or an example value (such as `docker-compose.yml`'s fallback); surrounding whitespace is stripped, and an unreadable file stops the app | none |
 
+### Optional: Accounts
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `ALLOW_REGISTRATION` | Set to `false` so nobody else can create an account. People who already have one are unaffected, and sign-up still works while there are no accounts at all. To add someone later, set it back to `true` while they sign up | `true` |
+| `APP_URL` | The address people use to open the site, such as `https://wedding.example.com`. Password reset emails need it as well as the email settings below. The app never takes this address from the request, because that can be forged | none |
+
+Without email, you can still reset a password from the server: see "I forgot my password" in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
 ### Optional: Email (SMTP)
 
 Enable automated task reminders and guest emails:

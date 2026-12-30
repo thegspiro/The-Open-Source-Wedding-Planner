@@ -39,6 +39,7 @@ import logging
 import secrets
 from email_service import send_reminder_email, send_guest_email, send_pdf_email
 from module_edit import register_module_edit_routes
+from password_reset import password_fingerprint, register_password_reset
 import re
 import threading
 import time as time_module
@@ -123,6 +124,13 @@ def check_secret_key(secret_key, environ):
 
 app.config['SECRET_KEY'] = resolve_secret_key(os.environ)
 check_secret_key(app.config['SECRET_KEY'], os.environ)
+
+# Public address of this site, used only to build password reset emails.
+app.config['APP_URL'] = os.environ.get('APP_URL', '')
+# Whether visitors may create accounts. The first account can always be created.
+app.config['ALLOW_REGISTRATION'] = (
+    os.environ.get('ALLOW_REGISTRATION', 'true').strip().lower() not in ('false', '0', 'no')
+)
 
 # Behind a reverse proxy, request.remote_addr is the proxy's address for every
 # visitor, which collapses each rate-limit bucket into a single global one — ten
@@ -370,6 +378,15 @@ def load_logged_in_user():
         g.user = None
     else:
         g.user = db.session.get(User, user_id)
+        if g.user is None:
+            return
+        # Sessions are tied to the password they were opened with, so changing
+        # or resetting it signs out every other device. Sessions from before
+        # this check existed are adopted rather than signed out.
+        fingerprint = password_fingerprint(g.user)
+        if session.setdefault('password_fingerprint', fingerprint) != fingerprint:
+            session.clear()
+            g.user = None
 
 
 @app.template_filter('from_json')
@@ -388,7 +405,8 @@ def inject_user():
     user = g.get('user')
     user_theme = user.theme if user and user.theme else 'rose'
     user_dark_mode = user.dark_mode if user else False
-    return dict(current_user=user, user_theme=user_theme, user_dark_mode=user_dark_mode)
+    return dict(current_user=user, user_theme=user_theme, user_dark_mode=user_dark_mode,
+                registration_open=registration_open)
 
 
 def log_activity(wedding_id, action, entity_type, entity_name='', details=''):
@@ -431,6 +449,12 @@ def start_user_session(user):
     session.clear()
     session.permanent = True
     session['user_id'] = user.id
+    session['password_fingerprint'] = password_fingerprint(user)
+
+
+def registration_open():
+    """Whether a visitor may create an account right now."""
+    return app.config['ALLOW_REGISTRATION'] or User.query.first() is None
 
 
 def get_user_weddings(user):
@@ -743,6 +767,8 @@ def seed_default_emergency_kit(wedding_id):
 def register():
     if g.get('user'):
         return redirect(url_for('index'))
+    if not registration_open():
+        return render_template('auth/registration_closed.html'), 403
 
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
@@ -9305,6 +9331,9 @@ def print_wedding_party_guide(wedding_id):
     return _render_or_pdf('print/wedding_party_guide.html', f'wedding_party_guide_{wedding_id}.pdf',
                           wedding=wedding)
 
+
+# Password reset pages and the `flask reset-password` command (see password_reset.py)
+register_password_reset(app)
 
 # Edit pages for the simple add/delete sections (see module_edit.py)
 register_module_edit_routes(app, login_required, get_wedding_or_403, get_entity_or_404, log_activity)
