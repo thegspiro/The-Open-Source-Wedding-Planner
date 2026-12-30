@@ -219,3 +219,54 @@ class TestHealthEndpoint:
         assert "hunter2" not in body
         assert "db.internal" not in body
         assert resp.get_json() == {"status": "unhealthy", "database": "disconnected"}
+
+
+class TestSessionCookieScheme:
+    """The Secure flag has to follow the scheme the visitor actually uses.
+
+    A browser discards a Secure cookie received over plain HTTP. With the flag
+    always on, signing in at http://<server-ip>:4345 failed for everyone.
+    """
+
+    @staticmethod
+    def _session_cookie(response):
+        cookies = [c for c in response.headers.getlist("Set-Cookie")
+                   if c.startswith("session=")]
+        assert len(cookies) == 1
+        return cookies[0]
+
+    def test_plain_http_cookie_is_not_secure(self, client):
+        cookie = self._session_cookie(
+            client.get("/login", base_url="http://192.0.2.10:4345"))
+        assert "Secure" not in cookie
+        assert "HttpOnly" in cookie
+        assert "SameSite=Lax" in cookie
+
+    def test_https_cookie_is_secure(self, client):
+        cookie = self._session_cookie(
+            client.get("/login", base_url="https://wedding.example.com"))
+        assert "Secure" in cookie
+
+    def test_cookie_is_secure_behind_an_https_proxy_without_trust_proxy(self, client):
+        cookie = self._session_cookie(client.get(
+            "/login", base_url="http://wedding.example.com",
+            headers={"X-Forwarded-Proto": "https"}))
+        assert "Secure" in cookie
+
+    def test_explicit_secure_setting_still_wins(self, app, client, monkeypatch):
+        monkeypatch.setitem(app.config, "SESSION_COOKIE_SECURE", True)
+        cookie = self._session_cookie(
+            client.get("/login", base_url="http://192.0.2.10:4345"))
+        assert "Secure" in cookie
+
+    def test_login_works_over_plain_http(self, client, seed_data):
+        base = "http://192.0.2.10:4345"
+        client.get("/login", base_url=base)
+        with client.session_transaction(base_url=base) as sess:
+            token = sess["_csrf_token"]
+        response = client.post(
+            "/login", base_url=base, csrf=False,
+            data={"email": "test@example.com", "password": "TestPassword1!",
+                  "_csrf_token": token})
+        assert response.status_code == 302
+        assert not response.location.endswith("/login")

@@ -272,6 +272,11 @@ server {
 
 Or access directly at `http://YOUR_SERVER_IP:4345`.
 
+Plain HTTP is not encrypted: anyone on the same network can read passwords and
+the sign-in cookie. Use it only on a network you trust, and use HTTPS for
+anything reachable from the internet. Over HTTPS the sign-in cookie is marked
+`Secure`, provided the proxy sends `X-Forwarded-Proto`.
+
 ---
 
 ## Cloudflare Tunnel (No Port Forwarding)
