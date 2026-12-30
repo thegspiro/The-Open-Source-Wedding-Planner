@@ -19,13 +19,13 @@
     <p class="detail"><a href="{{ acc.website }}" target="_blank" rel="noopener">Visit Website &rarr;</a></p>
     {% endif %}
     {% if acc.rate %}
-    <p class="detail"><strong>Rate:</strong> ${{ "{:,.0f}".format(acc.rate) }}/night</p>
+    <p class="detail"><strong>Rate:</strong> {{ acc.rate }}</p>
     {% endif %}
     {% if acc.block_code %}
     <p class="detail"><strong>Booking Code:</strong> <span style="font-weight: 600; color: #b76e79;">{{ acc.block_code }}</span></p>
     {% endif %}
-    {% if acc.booking_deadline %}
-    <p class="detail"><strong>Book By:</strong> {{ acc.booking_deadline.strftime('%B %d, %Y') }}</p>
+    {% if acc.deadline %}
+    <p class="detail"><strong>Book By:</strong> {{ acc.deadline.strftime('%B %d, %Y') }}</p>
     {% endif %}
     {% if acc.notes %}
     <p class="detail">{{ acc.notes }}</p>
