@@ -1,61 +1,65 @@
 {% extends "base.html" %}
 
-{% block title %}Add Stationery - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Stationery - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Stationery Item</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Stationery Item</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('invitations_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('invitations_edit', wedding_id=wedding.id, item_id=item.id) if item else url_for('invitations_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="item-type">Item Type *</label>
             <select name="item_type" required id="item-type">
                 <option value="">-- Select --</option>
-                <option value="save_the_date">Save the Date</option>
-                <option value="invitation">Invitation</option>
-                <option value="rsvp_card">RSVP Card</option>
-                <option value="program">Program</option>
-                <option value="menu_card">Menu Card</option>
-                <option value="thank_you">Thank You</option>
-                <option value="place_card">Place Card</option>
-                <option value="other">Other</option>
+                <option value="save_the_date"{% if values['item_type'] == 'save_the_date' %} selected{% endif %}>Save the Date</option>
+                <option value="invitation"{% if values['item_type'] == 'invitation' %} selected{% endif %}>Invitation</option>
+                <option value="rsvp_card"{% if values['item_type'] == 'rsvp_card' %} selected{% endif %}>RSVP Card</option>
+                <option value="program"{% if values['item_type'] == 'program' %} selected{% endif %}>Program</option>
+                <option value="menu_card"{% if values['item_type'] == 'menu_card' %} selected{% endif %}>Menu Card</option>
+                <option value="thank_you"{% if values['item_type'] == 'thank_you' %} selected{% endif %}>Thank You</option>
+                <option value="place_card"{% if values['item_type'] == 'place_card' %} selected{% endif %}>Place Card</option>
+                <option value="other"{% if values['item_type'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['item_type'], ['', 'save_the_date', 'invitation', 'rsvp_card', 'program', 'menu_card', 'thank_you', 'place_card', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="designer">Designer</label>
-            <input type="text" name="designer" placeholder="e.g., Minted, Paperless Post" id="designer">
+            <input type="text" name="designer" placeholder="e.g., Minted, Paperless Post" id="designer" value="{{ values['designer'] }}">
         </div>
         <div class="form-group">
             <label for="quantity">Quantity</label>
-            <input type="number" name="quantity" min="0" placeholder="e.g., 100" id="quantity">
+            <input type="number" name="quantity" min="0" placeholder="e.g., 100" id="quantity" value="{{ values['quantity'] }}">
         </div>
         <div class="form-group">
             <label for="cost">Cost ($)</label>
-            <input type="number" name="cost" step="0.01" min="0" placeholder="e.g., 250.00" id="cost">
+            <input type="number" name="cost" step="any" min="0" placeholder="e.g., 250.00" id="cost" value="{{ values['cost'] }}">
         </div>
         <div class="form-group">
             <label for="send-by-date">Send By Date</label>
-            <input type="date" name="send_by_date" id="send-by-date">
+            <input type="date" name="send_by_date" id="send-by-date" value="{{ values['send_by_date'] }}">
         </div>
         <div class="form-group">
             <label for="status">Status</label>
             <select name="status" id="status">
-                <option value="not_started">Not Started</option>
-                <option value="designing">Designing</option>
-                <option value="ordered">Ordered</option>
-                <option value="received">Received</option>
-                <option value="sent">Sent</option>
+                <option value="not_started"{% if values['status'] == 'not_started' %} selected{% endif %}>Not Started</option>
+                <option value="designing"{% if values['status'] == 'designing' %} selected{% endif %}>Designing</option>
+                <option value="ordered"{% if values['status'] == 'ordered' %} selected{% endif %}>Ordered</option>
+                <option value="received"{% if values['status'] == 'received' %} selected{% endif %}>Received</option>
+                <option value="sent"{% if values['status'] == 'sent' %} selected{% endif %}>Sent</option>
+                {{ kept_option(item, values['status'], ['not_started', 'designing', 'ordered', 'received', 'sent']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes"></textarea>
+            <textarea name="notes" rows="3" placeholder="Any additional details..." id="notes">{{ values['notes'] }}</textarea>
         </div>
 
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Item</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Item' }}</button>
             <a href="{{ url_for('invitations_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

@@ -38,6 +38,7 @@ import io
 import logging
 import secrets
 from email_service import send_reminder_email, send_guest_email, send_pdf_email
+from module_edit import register_module_edit_routes
 import re
 import threading
 import time as time_module
@@ -9303,6 +9304,10 @@ def print_wedding_party_guide(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     return _render_or_pdf('print/wedding_party_guide.html', f'wedding_party_guide_{wedding_id}.pdf',
                           wedding=wedding)
+
+
+# Edit pages for the simple add/delete sections (see module_edit.py)
+register_module_edit_routes(app, login_required, get_wedding_or_403, get_entity_or_404, log_activity)
 
 
 # Start reminder thread:

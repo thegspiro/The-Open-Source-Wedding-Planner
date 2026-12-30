@@ -1,63 +1,66 @@
 {% extends "base.html" %}
-{% block title %}Add Day-of Contact - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Day-of Contact - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Day-of Contact</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Day-of Contact</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('day_of_contacts_edit', wedding_id=wedding.id, contact_id=item.id) if item else url_for('day_of_contacts_add', wedding_id=wedding.id) }}">
         <div class="form-row">
             <div class="form-group">
                 <label for="name">Name *</label>
-                <input type="text" name="name" required placeholder="e.g., Sarah Johnson" id="name">
+                <input type="text" name="name" required placeholder="e.g., Sarah Johnson" id="name" value="{{ values['name'] }}">
             </div>
             <div class="form-group">
                 <label for="role">Role *</label>
-                <input type="text" name="role" required placeholder="e.g., Photographer, MOH, DJ" id="role">
+                <input type="text" name="role" required placeholder="e.g., Photographer, MOH, DJ" id="role" value="{{ values['role'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="category">Category *</label>
             <select name="category" required id="category">
                 <option value="">-- Select --</option>
-                <option value="vendor">Vendor</option>
-                <option value="wedding_party">Wedding Party</option>
-                <option value="family">Family</option>
-                <option value="coordinator">Coordinator / Planner</option>
-                <option value="other">Other</option>
+                <option value="vendor"{% if values['category'] == 'vendor' %} selected{% endif %}>Vendor</option>
+                <option value="wedding_party"{% if values['category'] == 'wedding_party' %} selected{% endif %}>Wedding Party</option>
+                <option value="family"{% if values['category'] == 'family' %} selected{% endif %}>Family</option>
+                <option value="coordinator"{% if values['category'] == 'coordinator' %} selected{% endif %}>Coordinator / Planner</option>
+                <option value="other"{% if values['category'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['category'], ['', 'vendor', 'wedding_party', 'family', 'coordinator', 'other']) }}
             </select>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="phone">Phone</label>
-                <input type="text" name="phone" placeholder="Phone number" id="phone">
+                <input type="text" name="phone" placeholder="Phone number" id="phone" value="{{ values['phone'] }}">
             </div>
             <div class="form-group">
                 <label for="email">Email</label>
-                <input type="email" name="email" placeholder="Email address" id="email">
+                <input type="email" name="email" placeholder="Email address" id="email" value="{{ values['email'] }}">
             </div>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="arrival-time">Arrival Time</label>
-                <input type="text" name="arrival_time" placeholder="e.g., 10:00 AM" id="arrival-time">
+                <input type="text" name="arrival_time" placeholder="e.g., 10:00 AM" id="arrival-time" value="{{ values['arrival_time'] }}">
             </div>
             <div class="form-group">
                 <label for="departure-time">Departure Time</label>
-                <input type="text" name="departure_time" placeholder="e.g., 11:00 PM" id="departure-time">
+                <input type="text" name="departure_time" placeholder="e.g., 11:00 PM" id="departure-time" value="{{ values['departure_time'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="setup-location">Setup Location</label>
-            <input type="text" name="setup_location" placeholder="Where they should go on arrival" id="setup-location">
+            <input type="text" name="setup_location" placeholder="Where they should go on arrival" id="setup-location" value="{{ values['setup_location'] }}">
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="Special instructions, parking info, etc." id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="Special instructions, parking info, etc." id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Contact</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Contact' }}</button>
             <a href="{{ url_for('day_of_contacts_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

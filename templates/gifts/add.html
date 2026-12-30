@@ -1,45 +1,48 @@
 {% extends "base.html" %}
-{% block title %}Record Gift - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Record' }} Gift - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Record Gift</h1>
+    <h1>{{ 'Edit' if item else 'Record' }} Gift</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('gifts_edit', wedding_id=wedding.id, gift_id=item.id) if item else url_for('gifts_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="event">Event *</label>
             <select name="event" required id="event">
-                <option value="engagement">Engagement Party</option>
-                <option value="shower">Wedding Shower</option>
-                <option value="wedding" selected>Wedding Day</option>
-                <option value="other">Other</option>
+                <option value="engagement"{% if values['event']|default('wedding') == 'engagement' %} selected{% endif %}>Engagement Party</option>
+                <option value="shower"{% if values['event']|default('wedding') == 'shower' %} selected{% endif %}>Wedding Shower</option>
+                <option value="wedding"{% if values['event']|default('wedding') == 'wedding' %} selected{% endif %}>Wedding Day</option>
+                <option value="other"{% if values['event']|default('wedding') == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['event'], ['engagement', 'shower', 'wedding', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="from-name">From *</label>
-            <input type="text" name="from_name" required placeholder="e.g., Aunt Susan & Uncle Bob" id="from-name">
+            <input type="text" name="from_name" required placeholder="e.g., Aunt Susan & Uncle Bob" id="from-name" value="{{ values['from_name'] }}">
         </div>
         <div class="form-group">
             <label for="description">Gift Description</label>
-            <textarea name="description" rows="2" placeholder="e.g., KitchenAid Stand Mixer, silver" id="description"></textarea>
+            <textarea name="description" rows="2" placeholder="e.g., KitchenAid Stand Mixer, silver" id="description">{{ values['description'] }}</textarea>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="estimated-value">Estimated Value ($)</label>
-                <input type="number" name="estimated_value" step="0.01" min="0" id="estimated-value">
+                <input type="number" name="estimated_value" step="any" min="0" id="estimated-value" value="{{ values['estimated_value'] }}">
             </div>
             <div class="form-group">
                 <label for="date-received">Date Received</label>
-                <input type="date" name="date_received" id="date-received">
+                <input type="date" name="date_received" id="date-received" value="{{ values['date_received'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="e.g., Registry item, need to exchange for correct color" id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="e.g., Registry item, need to exchange for correct color" id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Record Gift</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Record Gift' }}</button>
             <a href="{{ url_for('gifts_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

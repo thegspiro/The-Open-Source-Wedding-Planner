@@ -1,68 +1,71 @@
 {% extends "base.html" %}
 
-{% block title %}Add Vendor Quote - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Vendor Quote - {{ wedding.couple_names }}{% endblock %}
 
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Vendor Quote</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Vendor Quote</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST" action="{{ url_for('vendor_quote_add', wedding_id=wedding.id) }}">
+    <form method="POST" action="{{ url_for('vendor_quote_edit', wedding_id=wedding.id, quote_id=item.id) if item else url_for('vendor_quote_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="category">Category *</label>
             <select name="category" required id="category">
                 <option value="">-- Select --</option>
-                <option value="photographer">Photographer</option>
-                <option value="videographer">Videographer</option>
-                <option value="caterer">Caterer</option>
-                <option value="florist">Florist</option>
-                <option value="DJ/band">DJ/Band</option>
-                <option value="baker">Baker</option>
-                <option value="officiant">Officiant</option>
-                <option value="hair/makeup">Hair/Makeup</option>
-                <option value="planner">Planner</option>
-                <option value="rentals">Rentals</option>
-                <option value="transportation">Transportation</option>
-                <option value="venue">Venue</option>
-                <option value="stationery">Stationery</option>
-                <option value="other">Other</option>
+                <option value="photographer"{% if values['category'] == 'photographer' %} selected{% endif %}>Photographer</option>
+                <option value="videographer"{% if values['category'] == 'videographer' %} selected{% endif %}>Videographer</option>
+                <option value="caterer"{% if values['category'] == 'caterer' %} selected{% endif %}>Caterer</option>
+                <option value="florist"{% if values['category'] == 'florist' %} selected{% endif %}>Florist</option>
+                <option value="DJ/band"{% if values['category'] == 'DJ/band' %} selected{% endif %}>DJ/Band</option>
+                <option value="baker"{% if values['category'] == 'baker' %} selected{% endif %}>Baker</option>
+                <option value="officiant"{% if values['category'] == 'officiant' %} selected{% endif %}>Officiant</option>
+                <option value="hair/makeup"{% if values['category'] == 'hair/makeup' %} selected{% endif %}>Hair/Makeup</option>
+                <option value="planner"{% if values['category'] == 'planner' %} selected{% endif %}>Planner</option>
+                <option value="rentals"{% if values['category'] == 'rentals' %} selected{% endif %}>Rentals</option>
+                <option value="transportation"{% if values['category'] == 'transportation' %} selected{% endif %}>Transportation</option>
+                <option value="venue"{% if values['category'] == 'venue' %} selected{% endif %}>Venue</option>
+                <option value="stationery"{% if values['category'] == 'stationery' %} selected{% endif %}>Stationery</option>
+                <option value="other"{% if values['category'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['category'], ['', 'photographer', 'videographer', 'caterer', 'florist', 'DJ/band', 'baker', 'officiant', 'hair/makeup', 'planner', 'rentals', 'transportation', 'venue', 'stationery', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="vendor-name">Vendor Name *</label>
-            <input type="text" name="vendor_name" required placeholder="e.g., Jane's Photography" id="vendor-name">
+            <input type="text" name="vendor_name" required placeholder="e.g., Jane's Photography" id="vendor-name" value="{{ values['vendor_name'] }}">
         </div>
         <div class="form-group">
             <label for="contact-info">Contact Info</label>
-            <input type="text" name="contact_info" placeholder="Email or phone number" id="contact-info">
+            <input type="text" name="contact_info" placeholder="Email or phone number" id="contact-info" value="{{ values['contact_info'] }}">
         </div>
         <div class="form-group">
             <label for="quote-amount">Quote Amount ($) *</label>
-            <input type="number" name="quote_amount" step="0.01" min="0" required placeholder="e.g., 3500" id="quote-amount">
+            <input type="number" name="quote_amount" step="any" min="0" required placeholder="e.g., 3500" id="quote-amount" value="{{ values['quote_amount'] }}">
         </div>
         <div class="form-group">
             <label for="package-details">Package Details</label>
-            <textarea name="package_details" rows="3" placeholder="What is included in this quote..." id="package-details"></textarea>
+            <textarea name="package_details" rows="3" placeholder="What is included in this quote..." id="package-details">{{ values['package_details'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="pros">Pros</label>
-            <textarea name="pros" rows="3" placeholder="Advantages of this vendor/package..." id="pros"></textarea>
+            <textarea name="pros" rows="3" placeholder="Advantages of this vendor/package..." id="pros">{{ values['pros'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="cons">Cons</label>
-            <textarea name="cons" rows="3" placeholder="Disadvantages or concerns..." id="cons"></textarea>
+            <textarea name="cons" rows="3" placeholder="Disadvantages or concerns..." id="cons">{{ values['cons'] }}</textarea>
         </div>
         <div class="form-group">
             <label for="date-received">Date Received</label>
-            <input type="date" name="date_received" id="date-received">
+            <input type="date" name="date_received" id="date-received" value="{{ values['date_received'] }}">
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="3" placeholder="Any additional notes about this quote..." id="notes"></textarea>
+            <textarea name="notes" rows="3" placeholder="Any additional notes about this quote..." id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Quote</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Quote' }}</button>
             <a href="{{ url_for('vendor_quotes_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>

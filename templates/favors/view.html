@@ -72,6 +72,7 @@
                 <button type="submit" class="btn-primary btn-small">Mark Assembled</button>
                 {% endif %}
             </form>
+            <a href="{{ url_for('favors_edit', wedding_id=wedding.id, favor_id=favor.id) }}" class="btn-secondary btn-small">Edit</a>
             <form method="POST" action="{{ url_for('favors_delete', wedding_id=wedding.id, favor_id=favor.id) }}" class="form-inline">
                 <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this favor?')">Delete</button>
             </form>

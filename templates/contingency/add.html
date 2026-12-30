@@ -1,50 +1,53 @@
 {% extends "base.html" %}
-{% block title %}Add Contingency Plan - {{ wedding.couple_names }}{% endblock %}
+{% block title %}{{ 'Edit' if item else 'Add' }} Contingency Plan - {{ wedding.couple_names }}{% endblock %}
 {% block content %}
+{% from '_kept_option.html' import kept_option %}
+{% set values = values or {} %}
 <div class="page-header">
-    <h1>Add Contingency Plan</h1>
+    <h1>{{ 'Edit' if item else 'Add' }} Contingency Plan</h1>
 </div>
 
 <div class="form-container">
-    <form method="POST">
+    <form method="POST" action="{{ url_for('contingency_edit', wedding_id=wedding.id, plan_id=item.id) if item else url_for('contingency_add', wedding_id=wedding.id) }}">
         <div class="form-group">
             <label for="category">Category *</label>
             <select name="category" required id="category">
                 <option value="">-- Select --</option>
-                <option value="weather">Weather (Rain/Heat/Cold)</option>
-                <option value="vendor_backup">Vendor No-Show / Backup</option>
-                <option value="venue_backup">Venue Backup</option>
-                <option value="emergency">Medical / Emergency</option>
-                <option value="transportation">Transportation</option>
-                <option value="power_outage">Power / Equipment Failure</option>
-                <option value="guest_issues">Guest Issues</option>
-                <option value="other">Other</option>
+                <option value="weather"{% if values['category'] == 'weather' %} selected{% endif %}>Weather (Rain/Heat/Cold)</option>
+                <option value="vendor_backup"{% if values['category'] == 'vendor_backup' %} selected{% endif %}>Vendor No-Show / Backup</option>
+                <option value="venue_backup"{% if values['category'] == 'venue_backup' %} selected{% endif %}>Venue Backup</option>
+                <option value="emergency"{% if values['category'] == 'emergency' %} selected{% endif %}>Medical / Emergency</option>
+                <option value="transportation"{% if values['category'] == 'transportation' %} selected{% endif %}>Transportation</option>
+                <option value="power_outage"{% if values['category'] == 'power_outage' %} selected{% endif %}>Power / Equipment Failure</option>
+                <option value="guest_issues"{% if values['category'] == 'guest_issues' %} selected{% endif %}>Guest Issues</option>
+                <option value="other"{% if values['category'] == 'other' %} selected{% endif %}>Other</option>
+                {{ kept_option(item, values['category'], ['', 'weather', 'vendor_backup', 'venue_backup', 'emergency', 'transportation', 'power_outage', 'guest_issues', 'other']) }}
             </select>
         </div>
         <div class="form-group">
             <label for="title">Plan Title *</label>
-            <input type="text" name="title" required placeholder="e.g., Indoor ceremony backup if rain" id="title">
+            <input type="text" name="title" required placeholder="e.g., Indoor ceremony backup if rain" id="title" value="{{ values['title'] }}">
         </div>
         <div class="form-group">
             <label for="description">Description</label>
-            <textarea name="description" rows="4" placeholder="What is the backup plan? Where, when, how will it work?" id="description"></textarea>
+            <textarea name="description" rows="4" placeholder="What is the backup plan? Where, when, how will it work?" id="description">{{ values['description'] }}</textarea>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="contact-name">Emergency Contact Name</label>
-                <input type="text" name="contact_name" placeholder="Who to call if needed" id="contact-name">
+                <input type="text" name="contact_name" placeholder="Who to call if needed" id="contact-name" value="{{ values['contact_name'] }}">
             </div>
             <div class="form-group">
                 <label for="contact-phone">Emergency Contact Phone</label>
-                <input type="text" name="contact_phone" placeholder="Phone number" id="contact-phone">
+                <input type="text" name="contact_phone" placeholder="Phone number" id="contact-phone" value="{{ values['contact_phone'] }}">
             </div>
         </div>
         <div class="form-group">
             <label for="notes">Notes</label>
-            <textarea name="notes" rows="2" placeholder="Additional notes" id="notes"></textarea>
+            <textarea name="notes" rows="2" placeholder="Additional notes" id="notes">{{ values['notes'] }}</textarea>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Plan</button>
+            <button type="submit" class="btn-primary">{{ 'Save Changes' if item else 'Add Plan' }}</button>
             <a href="{{ url_for('contingency_view', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
         </div>
     </form>
