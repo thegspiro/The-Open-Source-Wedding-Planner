@@ -1,8 +1,12 @@
 """Password reset links, closing sign-ups, and sessions tied to the password."""
 
+import ssl
+from email.mime.text import MIMEText
+
 import pytest
 from itsdangerous import TimestampSigner
 
+import email_service
 import password_reset
 from models import User, db
 
@@ -141,13 +145,47 @@ def test_changing_the_password_keeps_this_device_and_signs_out_others(app, clien
     assert other.get("/settings").status_code == 302
 
 
-def test_a_session_from_before_the_update_stays_signed_in_until_the_password_changes(client, seed_data):
-    with client.session_transaction() as sess:
+def test_a_session_from_before_the_update_has_to_log_in_again(client, seed_data):
+    with client.session_transaction(link_password=False) as sess:
         sess["user_id"] = seed_data["user_id"]
+    response = client.get("/settings")
+    assert response.status_code == 302 and "/login" in response.headers["Location"]
+    _login(client, "TestPassword1!")
     assert client.get("/settings").status_code == 200
-    db.session.get(User, seed_data["user_id"]).set_password(NEW_PASSWORD)
-    db.session.commit()
-    assert client.get("/settings").status_code == 302
+
+
+def test_reset_links_are_only_sent_to_a_trusted_mail_server(app, monkeypatch):
+    contexts = []
+
+    class Server:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self, context=None):
+            contexts.append(context)
+
+        def login(self, *args):
+            pass
+
+        def send_message(self, msg):
+            pass
+
+    class RunNow:
+        def __init__(self, target, args, kwargs, daemon):
+            self.start = lambda: target(*args, **kwargs)
+
+    monkeypatch.setenv("SMTP_USER", "sender@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "secret")
+    monkeypatch.setattr(email_service.smtplib, "SMTP", Server)
+    monkeypatch.setattr(password_reset.threading, "Thread", RunNow)
+    password_reset._send_in_background(MIMEText("link"))
+    assert contexts[0].verify_mode == ssl.CERT_REQUIRED and contexts[0].check_hostname
 
 
 def _sign_up(client, email="new@example.com"):

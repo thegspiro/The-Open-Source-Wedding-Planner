@@ -216,7 +216,7 @@ guest_count = (wedding.reception.expected_guest_count
 
 ### I forgot my password
 
-If email and `APP_URL` are set up (see INSTALL.md), use **Forgot your password?** on the log in page. Otherwise, or if the email doesn't arrive, create a reset link on the server:
+If email and `APP_URL` are set up (see INSTALL.md), use **Forgot your password?** on the log in page. Otherwise, or if the email doesn't arrive, create a reset link on the server. Reset emails are only sent through a mail server with a trusted certificate, so with a self-signed one the log shows `CERTIFICATE_VERIFY_FAILED` and you need this command:
 
 ```bash
 docker exec -e SKIP_REMINDER_THREAD=1 wedding-organizer flask reset-password you@example.com

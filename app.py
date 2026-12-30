@@ -382,9 +382,8 @@ def load_logged_in_user():
             return
         # Sessions are tied to the password they were opened with, so changing
         # or resetting it signs out every other device. Sessions from before
-        # this check existed are adopted rather than signed out.
-        fingerprint = password_fingerprint(g.user)
-        if session.setdefault('password_fingerprint', fingerprint) != fingerprint:
+        # this check existed can't prove which password that was, so they end.
+        if session.get('password_fingerprint') != password_fingerprint(g.user):
             session.clear()
             g.user = None
 

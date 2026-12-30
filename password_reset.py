@@ -95,7 +95,7 @@ def _reset_message(user, link):
 def _send_in_background(msg):
     # Waiting for the mail server only when the account exists would tell the
     # visitor, through response time, which addresses are registered.
-    threading.Thread(target=_send_message, args=(msg,), daemon=True).start()
+    threading.Thread(target=_send_message, args=(msg,), kwargs={'verify_server': True}, daemon=True).start()
 
 
 def register_password_reset(app):
