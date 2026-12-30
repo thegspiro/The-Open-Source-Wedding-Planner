@@ -698,7 +698,7 @@
             : {table_id: parseInt(card.dataset.tableId), x: x, y: y};
         fetch(url, {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': '{{ csrf_token() }}'},
             body: JSON.stringify(body)
         }).then(function(resp) {
             if (!resp.ok) throw new Error('Save failed');
@@ -744,7 +744,7 @@
             var tableId = btn.dataset.tableId;
             fetch('/wedding/{{ wedding.id }}/seating-chart/table/' + tableId + '/rotate', {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json'}
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': '{{ csrf_token() }}'}
             }).then(function(resp) {
                 if (!resp.ok) throw new Error('Rotate failed');
                 return resp.json();

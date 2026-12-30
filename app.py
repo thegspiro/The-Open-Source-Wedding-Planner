@@ -1,3 +1,5 @@
+import calendar
+
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, session, g, Response, make_response, abort
 from models import (
     db, Wedding, Person, Task, Ceremony, CeremonyTimelineItem, CeremonyReading,
@@ -37,14 +39,15 @@ import csv
 import io
 import logging
 import secrets
-from email_service import send_reminder_email, send_guest_email, send_pdf_email
+from email_service import email_is_configured, send_reminder_email, send_guest_email, send_pdf_email
 import re
 import threading
+import unicodedata
 import time as time_module
 import json
 import math
 from functools import wraps
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -174,6 +177,9 @@ def too_many_requests(e):
 
 @app.errorhandler(500)
 def internal_server_error(e):
+    # After a failed flush the session refuses every query until it is rolled
+    # back, and the error page itself reads the signed-in user's theme.
+    db.session.rollback()
     return render_template('errors/500.html'), 500
 
 # Health check endpoint for monitoring and container orchestration
@@ -460,7 +466,7 @@ OWNER_ONLY_ENDPOINTS = {
     'collaborator_add', 'collaborator_update', 'collaborator_remove',
     # Publishing the wedding to unauthenticated visitors, or rotating and
     # withdrawing the tokens that control that exposure
-    'rsvp_enable', 'rsvp_regenerate',
+    'rsvp_enable', 'rsvp_regenerate', 'rsvp_settings',
     'share_enable', 'share_regenerate', 'share_revoke',
     'guest_links_generate',
 }
@@ -601,6 +607,111 @@ def safe_redirect(fallback):
         if not parsed.netloc or parsed.netloc == urlparse(request.host_url).netloc:
             return redirect(referrer)
     return redirect(fallback)
+
+
+def _form_temporal(field, fmt, current):
+    """Parse a date/time field of an edit form.
+
+    A blank box clears the stored value. A missing field, or one that cannot be
+    parsed, keeps it.
+    """
+    raw = request.form.get(field)
+    if raw is None:
+        return current
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw, fmt)
+    except ValueError:
+        return current
+
+
+def form_datetime(field, current):
+    return _form_temporal(field, '%Y-%m-%d', current)
+
+
+def form_date(field, current):
+    value = _form_temporal(field, '%Y-%m-%d', current)
+    return value.date() if isinstance(value, datetime) else value
+
+
+def form_time(field, current):
+    value = _form_temporal(field, '%H:%M', current)
+    return value.time() if isinstance(value, datetime) else value
+
+
+def ensure_section(wedding, attribute, model, **defaults):
+    """Return a wedding's one-to-one section, creating it when it is missing.
+
+    Setup creates these rows at its last step, so a wedding whose owner left
+    setup early has none of them.
+    """
+    section = getattr(wedding, attribute)
+    if section is None:
+        section = model(wedding_id=wedding.id, **defaults)
+        db.session.add(section)
+        db.session.flush()
+        db.session.expire(wedding, [attribute])
+    return section
+
+
+def owned_id_or_none(model, entity_id, wedding_id):
+    """Return entity_id if it names a row of this wedding, otherwise None."""
+    if not entity_id:
+        return None
+    entity = db.session.get(model, entity_id)
+    if entity is None or owning_wedding_id(entity) != wedding_id:
+        return None
+    return entity_id
+
+
+def set_download_filename(response, filename):
+    """Offer the response as a download, whatever characters the name holds.
+
+    HTTP headers are Latin-1, so a raw name such as 'timeline_Михаил.pdf' made
+    the server drop the connection. As Flask's send_file does, a plain name is
+    sent for old clients and the real one in the encoded filename* form.
+    """
+    cleaned = re.sub(r'[\x00-\x1f\x7f/\\]+', '_', filename)
+    ascii_name = unicodedata.normalize('NFKD', cleaned).encode('ascii', 'ignore').decode()
+    names = {'filename': ascii_name}
+    if ascii_name != cleaned:
+        names['filename*'] = f"UTF-8''{quote(cleaned, safe='')}"
+    response.headers.set('Content-Disposition', 'attachment', **names)
+
+
+# Budget categories arrive as form values ('flowers'), template names
+# ('Flowers & Decor') and free text from CSV files. Limits and spending are
+# compared by this key; the stored text is left as it was entered.
+_BUDGET_CATEGORY_ALIASES = {
+    'decorations': 'decor',
+    'favors & gifts': 'favors',
+    'flowers & decor': 'flowers',
+    'hair & makeup': 'hair_makeup',
+    'hair/makeup': 'hair_makeup',
+    'invitations': 'stationery',
+    'invitations & stationery': 'stationery',
+    'miscellaneous': 'other',
+    'music/band': 'music',
+    'music/dj': 'music',
+    'music/dj or band': 'music',
+    'photography/videography': 'photography',
+    'transportation & valet': 'transportation',
+}
+
+
+def budget_category_key(category):
+    normalized = ' '.join((category or '').lower().split())
+    return _BUDGET_CATEGORY_ALIASES.get(normalized, normalized.replace(' ', '_'))
+
+
+def subtract_months(moment, months):
+    """Return moment moved back whole calendar months, clamped to month end."""
+    index = moment.year * 12 + moment.month - 1 - months
+    year, month = divmod(index, 12)
+    last_day = calendar.monthrange(year, month + 1)[1]
+    return moment.replace(year=year, month=month + 1, day=min(moment.day, last_day))
 
 
 def safe_strptime(value, fmt, default=None):
@@ -1139,7 +1250,7 @@ def onboarding_ceremony_template_apply(wedding_id, template_key):
         flash('Template not found', 'error')
         return redirect(url_for('onboarding_ceremony_start', wedding_id=wedding_id))
     
-    ceremony = wedding.ceremony
+    ceremony = ensure_section(wedding, 'ceremony', Ceremony)
     
     # Apply template data
     ceremony.ceremony_style = template.get('category', 'secular')
@@ -1190,13 +1301,13 @@ def onboarding_ceremony_customize(wedding_id):
     ceremony = wedding.ceremony
     
     if request.method == 'POST':
+        ceremony = ensure_section(wedding, 'ceremony', Ceremony)
         # Save basic ceremony details
         ceremony.venue_name = request.form.get('venue_name')
         ceremony.venue_address = request.form.get('venue_address')
         
         # Parse time
-        if request.form.get('start_time'):
-            ceremony.start_time = datetime.strptime(request.form.get('start_time'), '%H:%M').time()
+        ceremony.start_time = form_time('start_time', ceremony.start_time)
         
         ceremony.duration_minutes = request.form.get('duration_minutes', type=int)
         ceremony.officiant_name = request.form.get('officiant_name')
@@ -1257,7 +1368,7 @@ def onboarding_reception_start(wedding_id):
             flash('Please select a reception style.', 'error')
             return redirect(url_for('onboarding_reception_start', wedding_id=wedding_id))
 
-        reception = wedding.reception
+        reception = ensure_section(wedding, 'reception', Reception)
         if template_key == 'no_reception':
             prefs = json.loads(wedding.onboarding_preferences or '{}')
             prefs['reception_style'] = 'none'
@@ -1301,12 +1412,11 @@ def onboarding_reception_customize(wedding_id):
     reception = wedding.reception
 
     if request.method == 'POST':
+        reception = ensure_section(wedding, 'reception', Reception)
         reception.venue_name = request.form.get('venue_name')
         reception.venue_address = request.form.get('venue_address')
-        if request.form.get('expected_guest_count'):
-            reception.expected_guest_count = int(request.form.get('expected_guest_count'))
-        if request.form.get('start_time'):
-            reception.start_time = datetime.strptime(request.form.get('start_time'), '%H:%M').time()
+        reception.expected_guest_count = request.form.get('expected_guest_count', type=int)
+        reception.start_time = form_time('start_time', reception.start_time)
 
         db.session.commit()
 
@@ -1339,13 +1449,24 @@ def onboarding_budget_start(wedding_id):
         template_key = request.form.get('template_key')
         custom_budget = request.form.get('custom_budget')
 
-        budget = wedding.budget
+        budget = ensure_section(wedding, 'budget', Budget, total_budget=0)
 
         if template_key and template_key != 'custom':
             template = BUDGET_TEMPLATES.get(template_key)
             if template:
                 budget.total_budget = template['total']
-                BudgetExpense.query.filter_by(budget_id=budget.id).delete()
+                # Swap out only the untouched suggestions of an earlier tier.
+                # Anything the couple entered or changed is theirs to keep.
+                suggested = {
+                    (exp['category'], exp['category'] + ' (estimated)', float(exp['amount']))
+                    for tier in BUDGET_TEMPLATES.values() for exp in tier.get('expenses', [])
+                }
+                for old in list(budget.expenses):
+                    untouched = not (old.actual_cost or old.paid_amount or old.payment_due_date
+                                     or old.covered_by or old.notes
+                                     or old.payment_status not in (None, 'unpaid'))
+                    if untouched and (old.category, old.item_name, old.estimated_cost) in suggested:
+                        db.session.delete(old)
                 for exp in template.get('expenses', []):
                     expense = BudgetExpense(
                         budget_id=budget.id,
@@ -1680,12 +1801,12 @@ def ceremony_edit(wedding_id):
     ceremony = wedding.ceremony
     
     if request.method == 'POST':
+        ceremony = ensure_section(wedding, 'ceremony', Ceremony)
         ceremony.venue_name = request.form.get('venue_name')
         ceremony.venue_address = request.form.get('venue_address')
         ceremony.venue_contact = request.form.get('venue_contact')
         ceremony.venue_phone = request.form.get('venue_phone')
-        if request.form.get('start_time'):
-            ceremony.start_time = datetime.strptime(request.form.get('start_time'), '%H:%M').time()
+        ceremony.start_time = form_time('start_time', ceremony.start_time)
         ceremony.duration_minutes = request.form.get('duration_minutes', type=int)
         ceremony.officiant_name = request.form.get('officiant_name')
         ceremony.officiant_contact = request.form.get('officiant_contact')
@@ -1719,7 +1840,7 @@ def ceremony_edit(wedding_id):
 @app.route('/wedding/<int:wedding_id>/ceremony/timeline/add', methods=['POST'])
 @login_required
 def ceremony_timeline_add(wedding_id):
-    ceremony = get_wedding_or_403(wedding_id).ceremony
+    ceremony = ensure_section(get_wedding_or_403(wedding_id), 'ceremony', Ceremony)
     item = CeremonyTimelineItem(
         ceremony_id=ceremony.id,
         order=request.form.get('order', type=int),
@@ -1870,15 +1991,14 @@ def reception_edit(wedding_id):
     reception = wedding.reception
     
     if request.method == 'POST':
+        reception = ensure_section(wedding, 'reception', Reception)
         reception.venue_name = request.form.get('venue_name')
         reception.venue_address = request.form.get('venue_address')
         reception.venue_contact = request.form.get('venue_contact')
         reception.venue_phone = request.form.get('venue_phone')
         reception.venue_capacity = request.form.get('venue_capacity', type=int)
-        if request.form.get('start_time'):
-            reception.start_time = datetime.strptime(request.form.get('start_time'), '%H:%M').time()
-        if request.form.get('end_time'):
-            reception.end_time = datetime.strptime(request.form.get('end_time'), '%H:%M').time()
+        reception.start_time = form_time('start_time', reception.start_time)
+        reception.end_time = form_time('end_time', reception.end_time)
         reception.catering_style = request.form.get('catering_style')
         reception.bar_service = request.form.get('bar_service')
         reception.cake_flavor = request.form.get('cake_flavor')
@@ -2031,7 +2151,9 @@ def guest_edit(wedding_id, guest_id):
         db.session.commit()
 
     guest_link = url_for('guest_identify', token=guest.guest_token, _external=True)
-    return render_template('guests/edit.html', wedding=wedding, guest=guest, guest_link=guest_link)
+    rsvp_answers = CustomRsvpAnswer.query.filter_by(guest_id=guest.id).all()
+    return render_template('guests/edit.html', wedding=wedding, guest=guest, guest_link=guest_link,
+                         rsvp_answers=rsvp_answers)
 
 @app.route('/wedding/<int:wedding_id>/guests/<int:guest_id>/regenerate-token', methods=['POST'])
 @login_required
@@ -2063,7 +2185,17 @@ def guest_delete(wedding_id, guest_id):
 def bridal_party_view(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     members = wedding.bridal_party
-    return render_template('bridal_party/view.html', wedding=wedding, members=members)
+    # Label -> heading, in the couple's order. The add form offers "<name>'s side"
+    # when a person has no label of their own.
+    groups = {}
+    for person in sorted(wedding.people, key=lambda p: p.display_order or 0):
+        groups.setdefault(person.side_label or f"{person.name}'s side", [])
+    groups.setdefault('Both', [])
+    for member in sorted(members, key=lambda m: (m.processional_order is None, m.processional_order or 0, m.id)):
+        groups.setdefault(member.side or '', []).append(member)
+    headings = {'Both': 'Both Sides / Shared', '': 'No Side Chosen'}
+    party_groups = [(headings.get(label, label), group) for label, group in groups.items() if group]
+    return render_template('bridal_party/view.html', wedding=wedding, party_groups=party_groups)
 
 @app.route('/wedding/<int:wedding_id>/bridal-party/add', methods=['GET', 'POST'])
 @login_required
@@ -2248,12 +2380,14 @@ def budget_view(wedding_id):
 
     # Category spending for limits comparison
     category_limits = budget.category_limits if budget else []
-    category_spending = {}
+    spending_by_key = {}
     for e in expenses:
-        cat = e.category
-        if cat not in category_spending:
-            category_spending[cat] = 0
-        category_spending[cat] += e.estimated_cost or 0
+        key = budget_category_key(e.category)
+        spending_by_key[key] = spending_by_key.get(key, 0) + (e.estimated_cost or 0)
+    category_spending = {
+        cl.category: spending_by_key.get(budget_category_key(cl.category), 0)
+        for cl in category_limits
+    }
 
     # Build limit warnings
     limit_warnings = []
@@ -2285,6 +2419,7 @@ def budget_view(wedding_id):
                          expenses=expenses, stats=stats, module_costs=module_costs,
                          category_limits=category_limits, category_spending=category_spending,
                          limit_warnings=limit_warnings,
+                         budget_templates=BUDGET_TEMPLATES,
                          hidden_cost_suggestions=hidden_cost_suggestions)
 
 @app.route('/wedding/<int:wedding_id>/budget/update', methods=['POST'])
@@ -2337,8 +2472,7 @@ def budget_expense_edit(wedding_id, expense_id):
         expense.estimated_cost = request.form.get('estimated_cost', type=float)
         expense.actual_cost = request.form.get('actual_cost', type=float)
         expense.paid_amount = request.form.get('paid_amount', type=float)
-        if request.form.get('payment_due_date'):
-            expense.payment_due_date = datetime.strptime(request.form.get('payment_due_date'), '%Y-%m-%d').date()
+        expense.payment_due_date = form_date('payment_due_date', expense.payment_due_date)
         expense.payment_status = request.form.get('payment_status')
         expense.covered_by = request.form.get('covered_by')
         expense.notes = request.form.get('notes')
@@ -2379,6 +2513,7 @@ def vendor_add(wedding_id):
             contact_name=request.form.get('contact_name'),
             email=request.form.get('email'),
             phone=request.form.get('phone'),
+            website=request.form.get('website'),
             total_cost=request.form.get('total_cost', type=float),
             deposit_amount=request.form.get('deposit_amount', type=float),
             setup_instructions=request.form.get('setup_instructions'),
@@ -2408,8 +2543,7 @@ def vendor_edit(wedding_id, vendor_id):
         vendor.deposit_paid = request.form.get('deposit_paid') == 'on'
         vendor.balance_due = request.form.get('balance_due', type=float)
         vendor.contract_signed = request.form.get('contract_signed') == 'on'
-        if request.form.get('contract_date'):
-            vendor.contract_date = datetime.strptime(request.form.get('contract_date'), '%Y-%m-%d').date()
+        vendor.contract_date = form_date('contract_date', vendor.contract_date)
         vendor.cancellation_policy = request.form.get('cancellation_policy')
         vendor.contract_notes = request.form.get('contract_notes')
         vendor.backup_contact = request.form.get('backup_contact')
@@ -2421,12 +2555,9 @@ def vendor_edit(wedding_id, vendor_id):
             return render_template('vendors/edit.html', wedding=wedding, vendor=vendor)
         vendor.backup_phone = backup_phone_val or None
 
-        if request.form.get('final_payment_date'):
-            vendor.final_payment_date = datetime.strptime(request.form.get('final_payment_date'), '%Y-%m-%d').date()
-        if request.form.get('service_date'):
-            vendor.service_date = datetime.strptime(request.form.get('service_date'), '%Y-%m-%d').date()
-        if request.form.get('service_time'):
-            vendor.service_time = datetime.strptime(request.form.get('service_time'), '%H:%M').time()
+        vendor.final_payment_date = form_date('final_payment_date', vendor.final_payment_date)
+        vendor.service_date = form_date('service_date', vendor.service_date)
+        vendor.service_time = form_time('service_time', vendor.service_time)
 
         # Validate and save arrival time
         arrival_str = request.form.get('arrival_time')
@@ -2509,10 +2640,13 @@ def task_edit(wedding_id, task_id):
     if request.method == 'POST':
         task.title = request.form.get('title')
         task.description = request.form.get('description')
-        task.due_date = safe_strptime(request.form.get('due_date'), '%Y-%m-%d') or task.due_date
+        due_date = safe_strptime(request.form.get('due_date'), '%Y-%m-%d')
+        if due_date and due_date.date() != task.due_date.date():
+            task.due_date = due_date
+            task.reminder_sent = False  # the new date deserves its own reminder
         task.priority = request.form.get('priority', 'medium')
         task.category = request.form.get('category')
-        task.assigned_to = request.form.get('assigned_to')
+        task.assigned_to = request.form.get('assigned_to', task.assigned_to)
         log_activity(wedding_id, 'updated', 'task', task.title)
         db.session.commit()
         flash('Task updated!', 'success')
@@ -2653,14 +2787,10 @@ def attire_edit(wedding_id, item_id):
         item.store = request.form.get('store')
         item.price = request.form.get('price', type=float)
         item.purchased = request.form.get('purchased') == 'on'
-        if request.form.get('purchase_date'):
-            item.purchase_date = datetime.strptime(request.form.get('purchase_date'), '%Y-%m-%d').date()
-        if request.form.get('first_fitting_date'):
-            item.first_fitting_date = datetime.strptime(request.form.get('first_fitting_date'), '%Y-%m-%d').date()
-        if request.form.get('final_fitting_date'):
-            item.final_fitting_date = datetime.strptime(request.form.get('final_fitting_date'), '%Y-%m-%d').date()
-        if request.form.get('pickup_date'):
-            item.pickup_date = datetime.strptime(request.form.get('pickup_date'), '%Y-%m-%d').date()
+        item.purchase_date = form_date('purchase_date', item.purchase_date)
+        item.first_fitting_date = form_date('first_fitting_date', item.first_fitting_date)
+        item.final_fitting_date = form_date('final_fitting_date', item.final_fitting_date)
+        item.pickup_date = form_date('pickup_date', item.pickup_date)
         item.accessories = request.form.get('accessories')
         item.notes = request.form.get('notes')
         db.session.commit()
@@ -2689,7 +2819,7 @@ def honeymoon_view(wedding_id):
     itinerary = sorted(honeymoon.itinerary_items, key=lambda x: x.day_number) if honeymoon else []
     packing = honeymoon.packing_items if honeymoon else []
     return render_template('honeymoon/view.html', wedding=wedding, honeymoon=honeymoon,
-                         itinerary=itinerary, packing=packing,
+                         itinerary=itinerary, packing_items=packing,
                          **_inspiration_context(wedding, 'honeymoon_view'))
 
 @app.route('/wedding/<int:wedding_id>/honeymoon/edit', methods=['GET', 'POST'])
@@ -2703,10 +2833,8 @@ def honeymoon_edit(wedding_id):
         db.session.commit()
     if request.method == 'POST':
         honeymoon.destination = request.form.get('destination')
-        if request.form.get('start_date'):
-            honeymoon.start_date = datetime.strptime(request.form.get('start_date'), '%Y-%m-%d')
-        if request.form.get('end_date'):
-            honeymoon.end_date = datetime.strptime(request.form.get('end_date'), '%Y-%m-%d')
+        honeymoon.start_date = form_datetime('start_date', honeymoon.start_date)
+        honeymoon.end_date = form_datetime('end_date', honeymoon.end_date)
         honeymoon.budget = request.form.get('budget', type=float)
         honeymoon.flight_confirmation = request.form.get('flight_confirmation')
         honeymoon.airline = request.form.get('airline')
@@ -2718,7 +2846,7 @@ def honeymoon_edit(wedding_id):
 @app.route('/wedding/<int:wedding_id>/honeymoon/packing/add', methods=['POST'])
 @login_required
 def honeymoon_packing_add(wedding_id):
-    honeymoon = get_wedding_or_403(wedding_id).honeymoon
+    honeymoon = ensure_section(get_wedding_or_403(wedding_id), 'honeymoon', Honeymoon)
     item = PackingItem(
         honeymoon_id=honeymoon.id,
         item_name=request.form.get('item_name'),
@@ -2787,7 +2915,7 @@ def branding_edit(wedding_id):
 @app.route('/wedding/<int:wedding_id>/reception/timeline/add', methods=['POST'])
 @login_required
 def reception_timeline_add(wedding_id):
-    reception = get_wedding_or_403(wedding_id).reception
+    reception = ensure_section(get_wedding_or_403(wedding_id), 'reception', Reception)
     item = ReceptionTimelineItem(
         reception_id=reception.id,
         order=request.form.get('order', type=int) or 0,
@@ -2814,7 +2942,7 @@ def reception_timeline_delete(wedding_id, item_id):
 @app.route('/wedding/<int:wedding_id>/reception/menu/add', methods=['POST'])
 @login_required
 def reception_menu_add(wedding_id):
-    reception = get_wedding_or_403(wedding_id).reception
+    reception = ensure_section(get_wedding_or_403(wedding_id), 'reception', Reception)
     item = MenuItem(
         reception_id=reception.id,
         course=request.form.get('course'),
@@ -2839,7 +2967,7 @@ def reception_menu_delete(wedding_id, item_id):
 @app.route('/wedding/<int:wedding_id>/reception/table/add', methods=['POST'])
 @login_required
 def reception_table_add(wedding_id):
-    reception = get_wedding_or_403(wedding_id).reception
+    reception = ensure_section(get_wedding_or_403(wedding_id), 'reception', Reception)
     table = SeatingTable(
         reception_id=reception.id,
         table_number=request.form.get('table_number'),
@@ -2868,7 +2996,7 @@ def reception_table_delete(wedding_id, table_id):
 @app.route('/wedding/<int:wedding_id>/ceremony/reading/add', methods=['POST'])
 @login_required
 def ceremony_reading_add(wedding_id):
-    ceremony = get_wedding_or_403(wedding_id).ceremony
+    ceremony = ensure_section(get_wedding_or_403(wedding_id), 'ceremony', Ceremony)
     reading = CeremonyReading(
         ceremony_id=ceremony.id,
         title=request.form.get('title'),
@@ -3035,11 +3163,12 @@ def itinerary_add_participant(wedding_id):
             name_pronunciation=pron_value or None
         )
         # Link to existing Person if selected
-        person_id = request.form.get('person_id', type=int)
+        person_id = owned_id_or_none(Person, request.form.get('person_id', type=int), wedding_id)
         if person_id:
             participant.person_id = person_id
         # Link to bridal party member if selected
-        bp_id = request.form.get('bridal_party_id', type=int)
+        bp_id = owned_id_or_none(
+            BridalPartyMember, request.form.get('bridal_party_id', type=int), wedding_id)
         if bp_id:
             participant.bridal_party_id = bp_id
         db.session.add(participant)
@@ -3061,9 +3190,10 @@ def itinerary_edit_participant(wedding_id, participant_id):
         participant.phone = request.form.get('phone')
         participant.email = request.form.get('email')
         participant.notes = request.form.get('notes')
-        person_id = request.form.get('person_id', type=int)
+        person_id = owned_id_or_none(Person, request.form.get('person_id', type=int), wedding_id)
         participant.person_id = person_id if person_id else None
-        bp_id = request.form.get('bridal_party_id', type=int)
+        bp_id = owned_id_or_none(
+            BridalPartyMember, request.form.get('bridal_party_id', type=int), wedding_id)
         participant.bridal_party_id = bp_id if bp_id else None
 
         # Validate name pronunciation
@@ -3669,12 +3799,9 @@ def rehearsal_edit(wedding_id):
         db.session.add(rehearsal)
         db.session.commit()
     if request.method == 'POST':
-        if request.form.get('date'):
-            rehearsal.date = datetime.strptime(request.form.get('date'), '%Y-%m-%d').date()
-        if request.form.get('start_time'):
-            rehearsal.start_time = datetime.strptime(request.form.get('start_time'), '%H:%M').time()
-        if request.form.get('end_time'):
-            rehearsal.end_time = datetime.strptime(request.form.get('end_time'), '%H:%M').time()
+        rehearsal.date = form_date('date', rehearsal.date)
+        rehearsal.start_time = form_time('start_time', rehearsal.start_time)
+        rehearsal.end_time = form_time('end_time', rehearsal.end_time)
         rehearsal.venue_name = request.form.get('venue_name')
         rehearsal.venue_address = request.form.get('venue_address')
         rehearsal.venue_contact = request.form.get('venue_contact')
@@ -3757,17 +3884,12 @@ def license_edit(wedding_id):
     if request.method == 'POST':
         license_info.county = request.form.get('county')
         license_info.state = request.form.get('state')
-        if request.form.get('application_date'):
-            license_info.application_date = datetime.strptime(request.form.get('application_date'), '%Y-%m-%d').date()
-        if request.form.get('pickup_date'):
-            license_info.pickup_date = datetime.strptime(request.form.get('pickup_date'), '%Y-%m-%d').date()
-        if request.form.get('expiration_date'):
-            license_info.expiration_date = datetime.strptime(request.form.get('expiration_date'), '%Y-%m-%d').date()
-        if request.form.get('filing_deadline'):
-            license_info.filing_deadline = datetime.strptime(request.form.get('filing_deadline'), '%Y-%m-%d').date()
+        license_info.application_date = form_date('application_date', license_info.application_date)
+        license_info.pickup_date = form_date('pickup_date', license_info.pickup_date)
+        license_info.expiration_date = form_date('expiration_date', license_info.expiration_date)
+        license_info.filing_deadline = form_date('filing_deadline', license_info.filing_deadline)
         license_info.filed = request.form.get('filed') == 'on'
-        if request.form.get('filed_date'):
-            license_info.filed_date = datetime.strptime(request.form.get('filed_date'), '%Y-%m-%d').date()
+        license_info.filed_date = form_date('filed_date', license_info.filed_date)
         license_info.documents_needed = request.form.get('documents_needed')
         license_info.cost = request.form.get('cost', type=float)
         license_info.waiting_period_days = request.form.get('waiting_period_days', type=int)
@@ -3879,9 +4001,8 @@ def generate_milestones(wedding_id):
         flash('Milestones already generated. Delete existing milestones first to regenerate.', 'warning')
         return redirect(url_for('tasks_view', wedding_id=wedding_id))
 
-    from dateutil.relativedelta import relativedelta
     for months, title, category, priority in MILESTONE_TEMPLATES:
-        due = wedding_date - relativedelta(months=months)
+        due = subtract_months(wedding_date, months)
         # Don't create milestones in the past
         if due.date() < datetime.utcnow().date():
             due = datetime.utcnow()
@@ -4124,6 +4245,8 @@ def gifts_delete(wedding_id, gift_id):
 def rsvp_portal(token):
     """Public RSVP portal - no login required."""
     wedding = Wedding.query.filter_by(rsvp_token=token).first_or_404()
+    # The RSVP form is one of the embed codes the settings page offers.
+    g.allow_framing = wedding.embed_enabled
     if not wedding.rsvp_enabled:
         return render_template('rsvp/disabled.html', wedding=wedding)
     guests = Guest.query.filter_by(wedding_id=wedding.id).order_by(Guest.name).all()
@@ -4133,6 +4256,23 @@ def rsvp_portal(token):
     custom_questions = CustomRsvpQuestion.query.filter_by(wedding_id=wedding.id, active=True).order_by(CustomRsvpQuestion.order).all()
     return render_template('rsvp/portal.html', wedding=wedding, guests=guests,
                          menu_items=menu_items, token=token, custom_questions=custom_questions)
+
+def find_guest_by_name(wedding, name):
+    """Find a guest by typed name, ignoring capitals and extra spaces.
+
+    An exact match wins, so two guests who differ only in capitals each still
+    reach their own record.
+    """
+    def folded(value):
+        return ' '.join((value or '').split()).casefold()
+
+    guests = Guest.query.filter_by(wedding_id=wedding.id).order_by(Guest.id).all()
+    for guest in guests:
+        if guest.name == name:
+            return guest
+    wanted = folded(name)
+    return next((guest for guest in guests if folded(guest.name) == wanted), None)
+
 
 def identified_guest(wedding):
     """Return the guest proven by the caller's check-in cookie, if any.
@@ -4154,6 +4294,7 @@ def identified_guest(wedding):
 def rsvp_submit(token):
     """Process RSVP submission from public portal."""
     wedding = Wedding.query.filter_by(rsvp_token=token).first_or_404()
+    g.allow_framing = wedding.embed_enabled
 
     # The portal page checks this too, but this is the route that writes, and an
     # RSVP link stays in circulation long after the couple closes responses.
@@ -4175,7 +4316,7 @@ def rsvp_submit(token):
     plus_one_name = data['plus_one_name']
 
     caller = identified_guest(wedding)
-    guest = Guest.query.filter_by(wedding_id=wedding.id, name=guest_name).first()
+    guest = find_guest_by_name(wedding, guest_name)
     created_guest = False
 
     if not guest:
@@ -4208,7 +4349,7 @@ def rsvp_submit(token):
         guest.is_plus_one = False
         guest.plus_one_of = ''
         # Create plus one guest if doesn't exist
-        existing_po = Guest.query.filter_by(wedding_id=wedding.id, name=plus_one_name).first()
+        existing_po = find_guest_by_name(wedding, plus_one_name)
         if not existing_po:
             po = Guest(wedding_id=wedding.id, name=plus_one_name, is_plus_one=True,
                        plus_one_of=guest_name, rsvp_status='accepted',
@@ -4245,6 +4386,24 @@ def rsvp_submit(token):
         )
     return response
 
+def _save_rsvp_settings(wedding):
+    """Store the RSVP deadline and message. Blank clears; missing keeps."""
+    wedding.rsvp_deadline = form_date('rsvp_deadline', wedding.rsvp_deadline)
+    if 'rsvp_message' in request.form:
+        wedding.rsvp_message = request.form['rsvp_message'].strip() or None
+
+
+@app.route('/wedding/<int:wedding_id>/rsvp/settings', methods=['POST'])
+@login_required
+def rsvp_settings(wedding_id):
+    """Change the RSVP deadline and message without closing the portal."""
+    wedding = get_wedding_or_403(wedding_id)
+    _save_rsvp_settings(wedding)
+    db.session.commit()
+    flash('RSVP settings saved.', 'success')
+    return redirect(url_for('guests_view', wedding_id=wedding_id))
+
+
 @app.route('/wedding/<int:wedding_id>/rsvp/enable', methods=['POST'])
 @login_required
 def rsvp_enable(wedding_id):
@@ -4253,12 +4412,7 @@ def rsvp_enable(wedding_id):
     wedding.rsvp_enabled = not wedding.rsvp_enabled
     if wedding.rsvp_enabled and not wedding.rsvp_token:
         wedding.rsvp_token = generate_token()
-    if request.form.get('rsvp_deadline'):
-        parsed = safe_strptime(request.form.get('rsvp_deadline'), '%Y-%m-%d')
-        if parsed:
-            wedding.rsvp_deadline = parsed.date()
-    if request.form.get('rsvp_message'):
-        wedding.rsvp_message = request.form.get('rsvp_message')
+    _save_rsvp_settings(wedding)
     db.session.commit()
     if wedding.rsvp_enabled:
         flash('RSVP portal enabled!', 'success')
@@ -4416,6 +4570,10 @@ def guest_links_generate(wedding_id):
     return redirect(url_for('guest_links', wedding_id=wedding_id))
 
 
+EMAIL_FAILURE_HINT = 'Check the SMTP settings and the server log.'
+MAX_EMAIL_FAILURES_IN_A_ROW = 2
+
+
 @app.route('/wedding/<int:wedding_id>/guests/<int:guest_id>/send-email', methods=['POST'])
 @login_required
 def guest_send_email(wedding_id, guest_id):
@@ -4453,7 +4611,7 @@ def guest_send_email(wedding_id, guest_id):
             f"At the venue, just scan the QR code to find your table."
         )
 
-    send_guest_email(
+    sent = send_guest_email(
         to_email=guest.email,
         guest_name=guest.name,
         couple_names=wedding.couple_names,
@@ -4462,7 +4620,10 @@ def guest_send_email(wedding_id, guest_id):
         message=message,
         guest_link=guest_link,
     )
-    flash(f'Email sent to {guest.name}.', 'success')
+    if sent:
+        flash(f'Email sent to {guest.name}.', 'success')
+    else:
+        flash(f'The email to {guest.name} could not be sent. {EMAIL_FAILURE_HINT}', 'error')
     return redirect(url_for('guest_links', wedding_id=wedding_id))
 
 
@@ -4480,7 +4641,10 @@ def guest_send_day_of_emails(wedding_id):
     if request.method == 'POST':
         custom_message = sanitize_string(request.form.get('message', ''), max_length=2000)
         sent_count = 0
+        failures_in_a_row = 0
         for guest in eligible_guests:
+            if failures_in_a_row == MAX_EMAIL_FAILURES_IN_A_ROW:
+                break  # the mail server is down; don't make every guest time out
             if not guest.guest_token:
                 guest.guest_token = generate_token()
 
@@ -4496,7 +4660,7 @@ def guest_send_day_of_emails(wedding_id):
             if guest.meal_choice:
                 guest_message += f"\nYour meal: {guest.meal_choice}"
 
-            send_guest_email(
+            sent = send_guest_email(
                 to_email=guest.email,
                 guest_name=guest.name,
                 couple_names=wedding.couple_names,
@@ -4505,10 +4669,19 @@ def guest_send_day_of_emails(wedding_id):
                 message=guest_message,
                 guest_link=guest_link,
             )
-            sent_count += 1
+            if sent:
+                sent_count += 1
+                failures_in_a_row = 0
+            else:
+                failures_in_a_row += 1
 
         db.session.commit()
-        flash(f'Day-of details sent to {sent_count} guests.', 'success')
+        unsent = len(eligible_guests) - sent_count
+        if not unsent:
+            flash(f'Day-of details sent to {sent_count} guests.', 'success')
+        else:
+            flash(f'Day-of details sent to {sent_count} of {len(eligible_guests)} guests; '
+                  f'{unsent} not sent. {EMAIL_FAILURE_HINT}', 'error')
         return redirect(url_for('guest_links', wedding_id=wedding_id))
 
     return render_template('checkin/send_day_of.html',
@@ -4844,7 +5017,7 @@ def ceremony_script(wedding_id):
 @login_required
 def budget_apply_template(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
-    template_key = request.form.get('template')
+    template_key = request.form.get('template_name') or request.form.get('template')
     template = BUDGET_TEMPLATES.get(template_key)
     if not template:
         flash('Template not found.', 'error')
@@ -4856,10 +5029,10 @@ def budget_apply_template(wedding_id):
     else:
         wedding.budget.total_budget = template['total']
     # Create category limits from template
+    limited = {budget_category_key(limit.category) for limit in
+               BudgetCategoryLimit.query.filter_by(budget_id=wedding.budget.id)}
     for cat, amount in template['categories'].items():
-        existing = BudgetCategoryLimit.query.filter_by(
-            budget_id=wedding.budget.id, category=cat).first()
-        if not existing:
+        if budget_category_key(cat) not in limited:
             limit = BudgetCategoryLimit(
                 budget_id=wedding.budget.id, category=cat, limit_amount=amount)
             db.session.add(limit)
@@ -4948,8 +5121,8 @@ def guest_group_add(wedding_id):
         notes=request.form.get('notes', '')
     )
     db.session.add(group)
-    db.session.commit()
     log_activity(wedding_id, 'added', 'guest_group', name)
+    db.session.commit()
     flash(f'Group "{name}" created!', 'success')
     return redirect(url_for('guest_groups_view', wedding_id=wedding_id))
 
@@ -5397,14 +5570,18 @@ def seating_chart(wedding_id):
                          fixture_types=VENUE_FIXTURE_TYPES)
 
 
+def next_table_number(reception):
+    """One more than the highest number in use, so deletions never cause repeats."""
+    numbers = [int(t.table_number) for t in reception.seating_tables
+               if (t.table_number or '').isascii() and (t.table_number or '').isdigit()]
+    return max(numbers, default=0) + 1
+
+
 @app.route('/wedding/<int:wedding_id>/seating-chart/table/add', methods=['POST'])
 @login_required
 def seating_table_add(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
-    reception = wedding.reception
-    if not reception:
-        flash('Please set up reception details first.', 'warning')
-        return redirect(url_for('seating_chart', wedding_id=wedding_id))
+    reception = ensure_section(wedding, 'reception', Reception)
 
     preset = request.form.get('preset')
     if preset and preset in TABLE_SIZE_REFERENCE:
@@ -5421,7 +5598,7 @@ def seating_table_add(wedding_id):
 
     # Auto-number
     existing_count = len(reception.seating_tables)
-    table_number = str(existing_count + 1)
+    table_number = str(next_table_number(reception))
 
     table = SeatingTable(
         reception_id=reception.id,
@@ -5438,8 +5615,8 @@ def seating_table_add(wedding_id):
     table.x_position = pos_x
     table.y_position = pos_y
     db.session.add(table)
-    db.session.commit()
     log_activity(wedding_id, 'added', 'table', f'Table {table_number}')
+    db.session.commit()
     flash(f'Table {table_number} added!', 'success')
     return redirect(url_for('seating_chart', wedding_id=wedding_id))
 
@@ -5477,17 +5654,14 @@ def seating_table_delete(wedding_id, table_id):
 def seating_tables_bulk_add(wedding_id):
     """Add multiple tables at once from a preset configuration."""
     wedding = get_wedding_or_403(wedding_id)
-    reception = wedding.reception
-    if not reception:
-        flash('Please set up reception details first.', 'warning')
-        return redirect(url_for('seating_chart', wedding_id=wedding_id))
+    reception = ensure_section(wedding, 'reception', Reception)
 
     count = request.form.get('count', 1, type=int)
     preset = request.form.get('preset', 'round_60')
     include_head = request.form.get('include_head') == 'on'
     include_kids = request.form.get('include_kids') == 'on'
 
-    existing = len(reception.seating_tables)
+    existing = next_table_number(reception) - 1  # last number in use
     ref = TABLE_SIZE_REFERENCE.get(preset, TABLE_SIZE_REFERENCE['round_60'])
 
     added = 0
@@ -5563,8 +5737,8 @@ def seating_tables_bulk_add(wedding_id):
         db.session.add(kids)
         added += 1
 
-    db.session.commit()
     log_activity(wedding_id, 'added', 'tables', f'{added} tables')
+    db.session.commit()
     flash(f'{added} tables added!', 'success')
     return redirect(url_for('seating_chart', wedding_id=wedding_id))
 
@@ -6077,9 +6251,9 @@ def seating_auto_assign(wedding_id):
         if not placed:
             still_unplaced += 1
 
-    db.session.commit()
     assigned_count = len(guests_to_assign) - still_unplaced
     log_activity(wedding_id, 'auto-assigned', 'seating', f'{assigned_count} guests')
+    db.session.commit()
 
     msg = f'Auto-assigned {assigned_count} guests to tables!'
     if still_unplaced:
@@ -6116,15 +6290,28 @@ def generate_post_wedding_tasks(wedding_id):
 # EXPORT ROUTES (CSV, PRINTABLE)
 # ============================================
 
+def _csv_public_text(value):
+    """Text typed by the public, safe to open in a spreadsheet.
+
+    A cell starting with one of these characters would run as a formula.
+    """
+    text = value or ''
+    return "'" + text if text[:1] in ('=', '+', '-', '@', '\t', '\r') else text
+
+
 @app.route('/wedding/<int:wedding_id>/export/guests')
 @login_required
 def export_guests_csv(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     output = io.StringIO()
     writer = csv.writer(output)
+    questions = CustomRsvpQuestion.query.filter_by(wedding_id=wedding_id).order_by(
+        CustomRsvpQuestion.order, CustomRsvpQuestion.id).all()
+    answers = {(a.question_id, a.guest_id): a.answer_text for q in questions for a in q.answers}
     writer.writerow(['Name', 'Email', 'Phone', 'Address', 'RSVP Status', 'Meal Choice',
                      'Dietary Restrictions', 'Side', 'Guest Type', 'Table',
-                     'Plus One', 'Gift Received', 'Thank You Sent'])
+                     'Plus One', 'Gift Received', 'Thank You Sent', 'RSVP Note']
+                    + [q.question_text for q in questions])
     for guest in wedding.guests:
         table_name = ''
         if guest.seating_table:
@@ -6134,11 +6321,11 @@ def export_guests_csv(wedding_id):
             guest.rsvp_status or 'pending', guest.meal_choice or '', guest.dietary_restrictions or '',
             guest.side or '', guest.guest_type or '', table_name,
             guest.plus_one_of if guest.is_plus_one else '', 'Yes' if guest.gift_received else 'No',
-            'Yes' if guest.thank_you_sent else 'No'
-        ])
+            'Yes' if guest.thank_you_sent else 'No', _csv_public_text(guest.rsvp_notes)
+        ] + [_csv_public_text(answers.get((q.id, guest.id))) for q in questions])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=guests_{wedding_id}.csv'
+    set_download_filename(response, f'guests_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/budget')
@@ -6159,7 +6346,7 @@ def export_budget_csv(wedding_id):
             ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=budget_{wedding_id}.csv'
+    set_download_filename(response, f'budget_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/tasks')
@@ -6178,7 +6365,7 @@ def export_tasks_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=tasks_{wedding_id}.csv'
+    set_download_filename(response, f'tasks_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/vendors')
@@ -6197,7 +6384,7 @@ def export_vendors_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=vendors_{wedding_id}.csv'
+    set_download_filename(response, f'vendors_{wedding_id}.csv')
     return response
 
 def _render_or_pdf(template, filename, **context):
@@ -6211,7 +6398,7 @@ def _render_or_pdf(template, filename, **context):
         )
         response = make_response(pdf)
         response.headers['Content-Type'] = 'application/pdf'
-        response.headers['Content-Disposition'] = f'attachment; filename={filename}'
+        set_download_filename(response, f'{filename}')
         return response
     return html
 
@@ -6701,7 +6888,7 @@ def export_mailing_labels(wedding_id):
             writer.writerow([guest.name, guest.address])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=mailing_labels_{wedding_id}.csv'
+    set_download_filename(response, f'mailing_labels_{wedding_id}.csv')
     return response
 
 # ============================================
@@ -6724,7 +6911,7 @@ def export_bridal_party_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=bridal_party_{wedding_id}.csv'
+    set_download_filename(response, f'bridal_party_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/registry')
@@ -6741,7 +6928,7 @@ def export_registry_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=registry_{wedding_id}.csv'
+    set_download_filename(response, f'registry_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/music')
@@ -6758,7 +6945,7 @@ def export_music_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=music_{wedding_id}.csv'
+    set_download_filename(response, f'music_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/photos')
@@ -6779,7 +6966,7 @@ def export_photos_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=shot_list_{wedding_id}.csv'
+    set_download_filename(response, f'shot_list_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/attire')
@@ -6799,7 +6986,7 @@ def export_attire_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=attire_{wedding_id}.csv'
+    set_download_filename(response, f'attire_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/gifts')
@@ -6818,7 +7005,7 @@ def export_gifts_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=gifts_{wedding_id}.csv'
+    set_download_filename(response, f'gifts_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/flowers')
@@ -6835,7 +7022,7 @@ def export_flowers_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=flowers_{wedding_id}.csv'
+    set_download_filename(response, f'flowers_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/speeches')
@@ -6852,7 +7039,7 @@ def export_speeches_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=speeches_{wedding_id}.csv'
+    set_download_filename(response, f'speeches_{wedding_id}.csv')
     return response
 
 @app.route('/wedding/<int:wedding_id>/export/favors')
@@ -6870,7 +7057,7 @@ def export_favors_csv(wedding_id):
         ])
     response = make_response(output.getvalue())
     response.headers['Content-Type'] = 'text/csv'
-    response.headers['Content-Disposition'] = f'attachment; filename=favors_{wedding_id}.csv'
+    set_download_filename(response, f'favors_{wedding_id}.csv')
     return response
 
 # ============================================
@@ -6901,7 +7088,9 @@ def _parse_csv_upload(request_obj):
     try:
         content = file.read().decode('utf-8-sig')  # utf-8-sig handles BOM from Excel
         reader = csv.DictReader(io.StringIO(content))
-        rows = list(reader)
+        # A row shorter than the header leaves None in the missing columns, and a
+        # longer one collects the extra cells under the key None.
+        rows = [{k: v or '' for k, v in row.items() if k is not None} for row in reader]
         if not rows:
             return None, 'CSV file is empty.'
         return rows, None
@@ -7114,7 +7303,8 @@ def _serialize_model(obj, exclude=None, keep_id=False):
     """Serialize a SQLAlchemy model to a dict, excluding specified fields.
 
     `id` is dropped unless keep_id is set. Only rows that other exported rows
-    point at (tasks, shots, vendors) keep it, so the import can remap links.
+    point at (people, tables, bins, tasks, shots, vendors) keep it, so the
+    import can remap links.
     """
     exclude = set(exclude or [])
     exclude.add('_sa_instance_state')
@@ -7139,13 +7329,13 @@ def export_wedding_json(wedding_id):
         'export_version': '1.0',
         'exported_at': datetime.utcnow().isoformat(),
         'wedding': _serialize_model(wedding, exclude=['id']),
-        'people': [_serialize_model(p, exclude=exclude_fk) for p in wedding.people],
-        'guests': [_serialize_model(g, exclude=exclude_fk + ['table_id', 'person_id']) for g in wedding.guests],
-        'tasks': [_serialize_model(t, exclude=exclude_fk + ['depends_on_id'], keep_id=True) for t in wedding.tasks],
+        'people': [_serialize_model(p, exclude=exclude_fk, keep_id=True) for p in wedding.people],
+        'guests': [_serialize_model(g, exclude=exclude_fk) for g in wedding.guests],
+        'tasks': [_serialize_model(t, exclude=exclude_fk, keep_id=True) for t in wedding.tasks],
         'vendors': [],
-        'bridal_party': [_serialize_model(m, exclude=exclude_fk + ['person_id']) for m in wedding.bridal_party],
+        'bridal_party': [_serialize_model(m, exclude=exclude_fk) for m in wedding.bridal_party],
         'registry_items': [_serialize_model(r, exclude=exclude_fk) for r in wedding.registry_items],
-        'attire': [_serialize_model(a, exclude=exclude_fk + ['person_id']) for a in wedding.attire],
+        'attire': [_serialize_model(a, exclude=exclude_fk) for a in wedding.attire],
         'songs': [_serialize_model(s, exclude=exclude_fk) for s in wedding.songs],
         'photo_shots': [_serialize_model(s, exclude=exclude_fk, keep_id=True) for s in wedding.photo_shots],
         'floral_items': [_serialize_model(f, exclude=exclude_fk) for f in wedding.floral_items],
@@ -7159,8 +7349,8 @@ def export_wedding_json(wedding_id):
         'day_of_items': [_serialize_model(i, exclude=exclude_fk) for i in wedding.day_of_items],
         'hair_makeup': [_serialize_model(h, exclude=exclude_fk) for h in wedding.hair_makeup],
         'guest_groups': [_serialize_model(g, exclude=exclude_fk) for g in wedding.guest_groups],
-        'inventory_items': [_serialize_model(i, exclude=exclude_fk + ['bin_id']) for i in wedding.inventory_items],
-        'inventory_bins': [_serialize_model(b, exclude=exclude_fk) for b in wedding.inventory_bins],
+        'inventory_items': [_serialize_model(i, exclude=exclude_fk) for i in wedding.inventory_items],
+        'inventory_bins': [_serialize_model(b, exclude=exclude_fk, keep_id=True) for b in wedding.inventory_bins],
         'inspiration_ideas': [_serialize_model(i, exclude=exclude_fk, keep_id=True) for i in wedding.inspiration_ideas],
     }
 
@@ -7187,7 +7377,7 @@ def export_wedding_json(wedding_id):
         reception_data = _serialize_model(wedding.reception, exclude=exclude_fk)
         reception_data['timeline_items'] = [_serialize_model(i, exclude=['reception_id']) for i in wedding.reception.timeline_items]
         reception_data['menu_items'] = [_serialize_model(m, exclude=['reception_id']) for m in wedding.reception.menu_items]
-        reception_data['seating_tables'] = [_serialize_model(t, exclude=['reception_id']) for t in wedding.reception.seating_tables]
+        reception_data['seating_tables'] = [_serialize_model(t, exclude=['reception_id'], keep_id=True) for t in wedding.reception.seating_tables]
         data['reception'] = reception_data
     else:
         data['reception'] = None
@@ -7222,7 +7412,7 @@ def export_wedding_json(wedding_id):
     response = make_response(json.dumps(data, indent=2, default=str))
     response.headers['Content-Type'] = 'application/json'
     safe_name = wedding.couple_names.replace(' ', '_').replace('/', '_')[:50]
-    response.headers['Content-Disposition'] = f'attachment; filename=wedding_{safe_name}_{wedding_id}.json'
+    set_download_filename(response, f'wedding_{safe_name}_{wedding_id}.json')
     return response
 
 def _required_columns(model_cls):
@@ -7233,6 +7423,142 @@ def _required_columns(model_cls):
         if not col.nullable and col.default is None and col.server_default is None
         and not col.primary_key and not col.foreign_keys
     ]
+
+
+# What a full import reads, and in which order: a row is imported after the
+# rows it links to.
+_IMPORT_SECTIONS = {
+    'ceremony': (Ceremony, {}, {
+        'timeline_items': (CeremonyTimelineItem, 'ceremony_id'),
+        'readings': (CeremonyReading, 'ceremony_id'),
+    }),
+    'reception': (Reception, {}, {
+        'timeline_items': (ReceptionTimelineItem, 'reception_id'),
+        'menu_items': (MenuItem, 'reception_id'),
+        'seating_tables': (SeatingTable, 'reception_id'),
+    }),
+    'honeymoon': (Honeymoon, {}, {
+        'itinerary_items': (HoneymoonItinerary, 'honeymoon_id'),
+        'packing_items': (PackingItem, 'honeymoon_id'),
+    }),
+    'budget': (Budget, {'total_budget': 0}, {
+        'expenses': (BudgetExpense, 'budget_id'),
+        'category_limits': (BudgetCategoryLimit, 'budget_id'),
+    }),
+    'branding': (WeddingBranding, {}, {}),
+    'rehearsal_dinner': (RehearsalDinner, {}, {}),
+    'marriage_license': (MarriageLicense, {}, {}),
+}
+_IMPORT_LISTS = {
+    'guests': Guest, 'tasks': Task, 'bridal_party': BridalPartyMember,
+    'registry_items': RegistryItem, 'attire': Attire, 'songs': Song,
+    'photo_shots': PhotoShot, 'floral_items': FloralItem, 'invitations': Invitation,
+    'speeches': SpeechToast, 'favors': WeddingFavor, 'gifts': Gift, 'tips': TipItem,
+    'contingency_plans': ContingencyPlan, 'accommodations': Accommodation,
+    'day_of_items': DayOfTimelineItem, 'hair_makeup': HairMakeup,
+    'guest_groups': GuestGroup, 'inventory_bins': InventoryBin,
+    'inventory_items': InventoryItem, 'vendor_quotes': VendorQuote,
+}
+# Link column -> the export section its old id refers to.
+_IMPORT_LINKS = {'person_id': 'people', 'table_id': 'seating_tables', 'bin_id': 'inventory_bins'}
+_IMPORT_LINK_TARGETS = {*_IMPORT_LINKS.values(), 'tasks', 'photo_shots', 'vendors'}
+
+
+def _parse_import_datetime(value):
+    """Parse an exported timestamp, or None. Zone offsets are dropped."""
+    try:
+        return datetime.fromisoformat(value).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+
+
+def _import_bool(value):
+    if isinstance(value, str):
+        return value.lower() in ('true', '1', 'yes')
+    return bool(value)
+
+
+def _import_value(column, value):
+    """Convert a JSON value to a column's type. Raises ValueError if it can't be."""
+    kind = column.type
+    if isinstance(kind, db.Boolean):
+        return _import_bool(value)
+    if isinstance(kind, db.Integer):
+        number = int(value)
+        if abs(number) >= 2 ** 63:
+            raise ValueError('out of range')
+        return number
+    if isinstance(kind, db.Float):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError('not a finite number')
+        return number
+    if isinstance(kind, (db.DateTime, db.Date)):
+        moment = _parse_import_datetime(value)
+        if moment is None:
+            raise ValueError('not a date')
+        return moment if isinstance(kind, db.DateTime) else moment.date()
+    if isinstance(kind, db.Time):
+        return datetime.strptime(str(value)[:5], '%H:%M').time()
+    if column.name in ('url', 'website') or column.name.endswith('_url'):
+        if re.match(r'[\s\x00-\x20]*(javascript|data|vbscript)\s*:', str(value), re.IGNORECASE):
+            raise ValueError('unsafe link')
+    # db.Text has no length: keep long notes whole instead of cutting them.
+    return sanitize_string(value, max_length=kind.length or 100000)
+
+
+def _fill_from_import(obj, row, only=None, blanks_only=False):
+    """Copy a row of an export into a model object.
+
+    Ids, links and access tokens are never copied. With blanks_only, a value
+    that is already set and differs from the column's default is kept.
+    """
+    for column in obj.__table__.columns:
+        name = column.name
+        value = row.get(name)
+        if value is None or value == '' or column.primary_key or column.foreign_keys or column.unique:
+            continue
+        if only is not None and name not in only:
+            continue
+        if blanks_only:
+            current = getattr(obj, name)
+            default = column.default.arg if column.default is not None and column.default.is_scalar else None
+            if current not in (None, '') and current != default and current != 0:
+                continue
+        try:
+            setattr(obj, name, _import_value(column, value))
+        except (ValueError, TypeError, OverflowError):
+            continue
+
+
+def _mapped_id(id_maps, target, old_id):
+    if isinstance(old_id, int) and not isinstance(old_id, bool):
+        return id_maps.get(target, {}).get(old_id)
+    return None
+
+
+def _remember_id(id_maps, target, row, obj):
+    old_id = row.get('id')
+    if isinstance(old_id, int) and not isinstance(old_id, bool):
+        id_maps.setdefault(target, {})[old_id] = obj.id
+
+
+def _section_dicts(items):
+    return [row for row in items if isinstance(row, dict)] if isinstance(items, list) else []
+
+
+def _renumber_if_taken(reception):
+    """Give an imported table a new number when this reception already uses it."""
+    db.session.expire(reception, ['seating_tables'])
+    taken = {t.table_number for t in reception.seating_tables}
+
+    def renumber(table, _row):
+        if table.table_number in taken:
+            db.session.expire(reception, ['seating_tables'])
+            table.table_number = str(next_table_number(reception))
+        taken.add(table.table_number)
+
+    return renumber
 
 
 @app.route('/wedding/<int:wedding_id>/import/full', methods=['POST'])
@@ -7260,59 +7586,6 @@ def import_wedding_json(wedding_id):
         flash('This does not appear to be a valid Wedding Organizer export file.', 'error')
         return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
 
-    def _parse_dt(val):
-        if not val:
-            return None
-        for fmt in ('%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%S.%f', '%Y-%m-%d'):
-            try:
-                return datetime.strptime(val, fmt)
-            except (ValueError, TypeError):
-                continue
-        return None
-
-    def _parse_date(val):
-        if not val:
-            return None
-        try:
-            return datetime.strptime(val, '%Y-%m-%d').date()
-        except (ValueError, TypeError):
-            return None
-
-    def _parse_time(val):
-        if not val:
-            return None
-        for fmt in ('%H:%M:%S', '%H:%M'):
-            try:
-                return datetime.strptime(val, fmt).time()
-            except (ValueError, TypeError):
-                continue
-        return None
-
-    # `if val` would send a legitimate 0 down the None branch, so a tip of $0
-    # or a quantity of 0 came back from an import as "not recorded".
-    def _safe_float(val):
-        if val is None or val == '':
-            return None
-        try:
-            return float(val)
-        except (ValueError, TypeError):
-            return None
-
-    def _safe_int(val):
-        if val is None or val == '':
-            return None
-        try:
-            return int(val)
-        except (ValueError, TypeError):
-            return None
-
-    def _safe_bool(val):
-        if isinstance(val, bool):
-            return val
-        if isinstance(val, str):
-            return val.lower() in ('true', '1', 'yes')
-        return bool(val) if val else False
-
     counts = {}
     rows_skipped = {}
     ideas_skipped = 0
@@ -7329,143 +7602,99 @@ def import_wedding_json(wedding_id):
             return []
         return items
     try:
-        # Old id -> new id, so imported ideas can point at the imported rows.
-        id_maps = {'tasks': {}, 'photo_shots': {}, 'vendors': {}}
+        # Old id -> new id, so links between rows point at the imported copies.
+        id_maps = {}
 
-        # Import simple list models
-        model_map = {
-            'guests': (Guest, {'name': str, 'email': str, 'phone': str, 'address': str,
-                              'rsvp_status': str, 'meal_choice': str, 'dietary_restrictions': str,
-                              'side': str, 'guest_type': str, 'household_group': str, 'social_groups': str,
-                              'is_plus_one': _safe_bool, 'plus_one_of': str,
-                              'gift_received': _safe_bool, 'thank_you_sent': _safe_bool,
-                              'rsvp_notes': str}),
-            'tasks': (Task, {'title': str, 'description': str, 'priority': str, 'category': str,
-                            'assigned_to': str, 'completed': _safe_bool, 'is_milestone': _safe_bool,
-                            'due_date': _parse_dt}),
-            'bridal_party': (BridalPartyMember, {'name': str, 'role': str, 'side': str, 'email': str,
-                                                 'phone': str, 'responsibilities': str,
-                                                 'gift_idea': str, 'gift_cost': _safe_float,
-                                                 'gift_purchased': _safe_bool, 'processional_order': _safe_int}),
-            'registry_items': (RegistryItem, {'item_name': str, 'store': str, 'url': str,
-                                             'price': _safe_float, 'quantity_requested': _safe_int,
-                                             'quantity_purchased': _safe_int, 'purchased_by': str}),
-            'attire': (Attire, {'person_name': str, 'person_type': str, 'garment_type': str,
-                               'designer': str, 'color': str, 'size': str, 'store': str,
-                               'price': _safe_float, 'purchased': _safe_bool, 'accessories': str, 'notes': str}),
-            'songs': (Song, {'title': str, 'artist': str, 'moment': str, 'spotify_url': str,
-                            'duration_minutes': _safe_float, 'notes': str, 'order': _safe_int}),
-            'photo_shots': (PhotoShot, {'category': str, 'description': str, 'people': str,
-                                        'priority': str, 'captured': _safe_bool, 'notes': str}),
-            'floral_items': (FloralItem, {'item_type': str, 'recipient': str, 'flowers': str,
-                                          'colors': str, 'quantity': _safe_int, 'cost': _safe_float, 'notes': str}),
-            'invitations': (Invitation, {'item_type': str, 'designer': str, 'quantity': _safe_int,
-                                         'cost': _safe_float, 'status': str, 'notes': str}),
-            'speeches': (SpeechToast, {'speaker_name': str, 'speech_type': str, 'order': _safe_int,
-                                       'duration_minutes': _safe_int, 'reviewed': _safe_bool, 'notes': str}),
-            'favors': (WeddingFavor, {'description': str, 'quantity': _safe_int, 'cost_per_item': _safe_float,
-                                      'total_cost': _safe_float, 'assembled': _safe_bool, 'vendor': str, 'notes': str}),
-            'gifts': (Gift, {'event': str, 'from_name': str, 'description': str,
-                             'estimated_value': _safe_float, 'thank_you_sent': _safe_bool, 'notes': str,
-                             'date_received': _parse_date}),
-            'tips': (TipItem, {'recipient': str, 'service_category': str, 'suggested_amount': _safe_float,
-                               'actual_amount': _safe_float, 'payment_method': str,
-                               'envelope_prepared': _safe_bool, 'given': _safe_bool, 'notes': str}),
-            'contingency_plans': (ContingencyPlan, {'category': str, 'title': str, 'description': str,
-                                                    'contact_name': str, 'contact_phone': str, 'notes': str}),
-            'accommodations': (Accommodation, {'accommodation_type': str, 'name': str, 'address': str,
-                                               'phone': str, 'website': str, 'block_code': str, 'rate': str,
-                                               'rooms_reserved': _safe_int, 'welcome_bag': _safe_bool, 'notes': str}),
-            'day_of_items': (DayOfTimelineItem, {'title': str, 'description': str, 'location': str,
-                                                 'who': str, 'category': str, 'order': _safe_int,
-                                                 'time': _parse_time}),
-            'hair_makeup': (HairMakeup, {'person_name': str, 'service_type': str, 'stylist_name': str,
-                                         'style_notes': str, 'trial_completed': _safe_bool,
-                                         'cost': _safe_float, 'notes': str, 'appointment_time': _parse_time}),
-            'guest_groups': (GuestGroup, {'name': str, 'color': str, 'seat_together': _safe_bool,
-                                          'priority': _safe_int, 'notes': str}),
-        }
-
-        for key, (model_cls, field_map) in model_map.items():
-            items = _section(key)
-            if not items:
-                continue
-            count = 0
+        def _add_rows(items, model_cls, key, parent, on_added=None):
+            """Add one row per dict in items; count and skip the unusable ones."""
             required = _required_columns(model_cls)
-            for item_data in items:
-                if not isinstance(item_data, dict):
+            for row in items:
+                if not isinstance(row, dict):
                     rows_skipped[key] = rows_skipped.get(key, 0) + 1
                     continue
-                obj = model_cls(wedding_id=wedding_id)
-                for field, converter in field_map.items():
-                    val = item_data.get(field)
-                    if val is not None and val != '':
-                        try:
-                            setattr(obj, field, converter(val) if converter != str else sanitize_string(str(val)))
-                        except (ValueError, TypeError):
-                            pass
+                obj = model_cls(**parent)
+                _fill_from_import(obj, row)
+                for column, target in _IMPORT_LINKS.items():
+                    if column in model_cls.__table__.columns:
+                        setattr(obj, column, _mapped_id(id_maps, target, row.get(column)))
                 if any(getattr(obj, name) in (None, '') for name in required):
                     rows_skipped[key] = rows_skipped.get(key, 0) + 1
                     continue
                 db.session.add(obj)
-                old_id = item_data.get('id')
-                if key in id_maps and isinstance(old_id, int) and not isinstance(old_id, bool):
+                if key in _IMPORT_LINK_TARGETS or on_added:
                     db.session.flush()
-                    id_maps[key][old_id] = obj.id
-                count += 1
-            counts[key] = count
+                    _remember_id(id_maps, key, row, obj)
+                if on_added:
+                    on_added(obj, row)
+                counts[key] = counts.get(key, 0) + 1
 
-        # Import vendors with nested communication log
-        vendor_items = _section('vendors')
-        if vendor_items:
-            v_count = 0
-            vendor_required = _required_columns(Vendor)
-            for v_data in vendor_items:
-                if not isinstance(v_data, dict):
-                    rows_skipped['vendors'] = rows_skipped.get('vendors', 0) + 1
-                    continue
-                vendor = Vendor(wedding_id=wedding_id)
-                for field in ['category', 'business_name', 'contact_name', 'email', 'phone',
-                             'website', 'notes', 'setup_instructions', 'service_location']:
-                    val = v_data.get(field)
-                    if val:
-                        setattr(vendor, field, sanitize_string(str(val)))
-                if any(getattr(vendor, name) in (None, '') for name in vendor_required):
-                    rows_skipped['vendors'] = rows_skipped.get('vendors', 0) + 1
-                    continue
-                for field in ['total_cost', 'deposit_amount', 'balance_due']:
-                    val = v_data.get(field)
-                    if val is not None:
-                        try:
-                            setattr(vendor, field, float(val))
-                        except (ValueError, TypeError):
-                            pass
-                vendor.contract_signed = _safe_bool(v_data.get('contract_signed'))
-                vendor.deposit_paid = _safe_bool(v_data.get('deposit_paid'))
-                vendor.service_date = _parse_date(v_data.get('service_date'))
-                db.session.add(vendor)
-                db.session.flush()
-                old_id = v_data.get('id')
-                if isinstance(old_id, int) and not isinstance(old_id, bool):
-                    id_maps['vendors'][old_id] = vendor.id
-                log = v_data.get('communication_log')
-                if log is not None and not isinstance(log, list):
-                    if 'vendor communication log' not in bad_sections:
-                        bad_sections.append('vendor communication log')
-                    log = []
-                for note_data in log or []:
-                    if not isinstance(note_data, dict):
-                        rows_skipped['vendor_notes'] = rows_skipped.get('vendor_notes', 0) + 1
-                        continue
-                    note = VendorNote(vendor_id=vendor.id)
-                    for f in ['note_type', 'subject', 'content']:
-                        val = note_data.get(f)
-                        if val:
-                            setattr(note, f, sanitize_string(str(val)))
-                    note.date = _parse_dt(note_data.get('date')) or datetime.utcnow()
-                    db.session.add(note)
-                v_count += 1
-            counts['vendors'] = v_count
+        def _child_rows(row, field, label):
+            items = row.get(field)
+            if items is None:
+                return []
+            if not isinstance(items, list):
+                if label not in bad_sections:
+                    bad_sections.append(label)
+                return []
+            return items
+
+        # Couple settings the target wedding has left empty. Its name, date,
+        # email and public links are its own and never come from a file.
+        settings = data.get('wedding')
+        if isinstance(settings, dict):
+            _fill_from_import(wedding, settings, only={'phone', 'rsvp_deadline', 'rsvp_message'}, blanks_only=True)
+
+        # People first: guests, wedding party and attire link to them. Someone
+        # already here under the same name is completed, not duplicated.
+        people_here = {' '.join(p.name.split()).casefold(): p for p in wedding.people}
+        new_people = []
+        for row in _section('people'):
+            name = row.get('name') if isinstance(row, dict) else None
+            match = people_here.get(' '.join(name.split()).casefold()) if isinstance(name, str) else None
+            if match is None:
+                new_people.append(row)
+                continue
+            _fill_from_import(match, row, blanks_only=True)
+            _remember_id(id_maps, 'people', row, match)
+            counts['people'] = counts.get('people', 0) + 1
+        _add_rows(new_people, Person, 'people', {'wedding_id': wedding_id})
+
+        # One-per-wedding sections: complete what is here, then add their rows.
+        for key, (model_cls, defaults, children) in _IMPORT_SECTIONS.items():
+            row = data.get(key)
+            if row is None or row == {}:
+                continue
+            if not isinstance(row, dict):
+                bad_sections.append(key.replace('_', ' '))
+                continue
+            section = ensure_section(wedding, key, model_cls, **defaults)
+            _fill_from_import(section, row, blanks_only=True)
+            counts[key] = 1
+            for field, (child_cls, parent_column) in children.items():
+                label = f'{key} {field}'.replace('_', ' ')
+                items = _child_rows(row, field, label)
+                on_added = None
+                if child_cls is SeatingTable:
+                    on_added = _renumber_if_taken(section)
+                _add_rows(items, child_cls, field if field in _IMPORT_LINK_TARGETS else f'{key}_{field}',
+                          {parent_column: section.id}, on_added)
+
+        for key, model_cls in _IMPORT_LISTS.items():
+            _add_rows(_section(key), model_cls, key, {'wedding_id': wedding_id})
+
+        # A task can wait on one that appears later in the file.
+        for row in _section_dicts(data.get('tasks')):
+            task_id = _mapped_id(id_maps, 'tasks', row.get('id'))
+            depends_on_id = _mapped_id(id_maps, 'tasks', row.get('depends_on_id'))
+            if task_id and depends_on_id and task_id != depends_on_id:
+                db.session.get(Task, task_id).depends_on_id = depends_on_id
+
+        # Vendors with their communication log
+        def _add_vendor_notes(vendor, row):
+            _add_rows(_child_rows(row, 'communication_log', 'vendor communication log'),
+                      VendorNote, 'vendor_notes', {'vendor_id': vendor.id})
+
+        _add_rows(_section('vendors'), Vendor, 'vendors', {'wedding_id': wedding_id}, _add_vendor_notes)
 
         # Inspiration ideas: URLs are validated, never sanitize_string'd (it
         # truncates). Links to tasks/shots/vendors follow id_maps or are cleared.
@@ -7494,13 +7723,13 @@ def import_wedding_json(wedding_id):
                 refs = {}
                 for field, map_key in (('task_id', 'tasks'), ('photo_shot_id', 'photo_shots'), ('vendor_id', 'vendors')):
                     old_id = idea_data.get(field)
-                    refs[field] = id_maps[map_key].get(old_id) if isinstance(old_id, int) and not isinstance(old_id, bool) else None
+                    refs[field] = _mapped_id(id_maps, map_key, old_id)
                 # Keep the exported timestamps so module previews ("newest first")
                 # keep their order; missing, bad or future ones get the default.
                 stamps = {}
                 for field in ('created_at', 'updated_at'):
                     raw = idea_data.get(field)
-                    parsed = _parse_dt(raw) if isinstance(raw, str) else None
+                    parsed = _parse_import_datetime(raw)
                     if parsed is not None and parsed <= datetime.utcnow():
                         stamps[field] = parsed
                 db.session.add(InspirationIdea(
@@ -7510,8 +7739,8 @@ def import_wedding_json(wedding_id):
                     image_url=urls['image_url'] or None,
                     notes=sanitize_string(str(idea_data.get('notes') or ''), max_length=5000) or None,
                     area=area if isinstance(area, str) and area in INSPIRATION_AREA_LABELS else 'other',
-                    is_favorite=_safe_bool(idea_data.get('is_favorite')),
-                    is_decided=_safe_bool(idea_data.get('is_decided')),
+                    is_favorite=_import_bool(idea_data.get('is_favorite')),
+                    is_decided=_import_bool(idea_data.get('is_decided')),
                     **refs,
                     **stamps,
                 ))
@@ -7746,39 +7975,60 @@ def calendar_view(wedding_id):
     events.sort(key=lambda x: x['date'])
     return render_template('calendar/view.html', wedding=wedding, events=events)
 
+def _ical_text(value):
+    """Escape free text for an iCalendar property (RFC 5545, 3.3.11)."""
+    text = str(value or '').replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,')
+    text = '\\n'.join(text.splitlines())
+    return ''.join(ch for ch in text if ch >= ' ')
+
+
+def _ical_fold(line):
+    """Fold a content line at 75 octets without splitting a character."""
+    chunks, current, size = [], '', 0
+    for ch in line:
+        width = len(ch.encode('utf-8'))
+        if size + width > 75:
+            chunks.append(current)
+            current, size = ' ', 1
+        current += ch
+        size += width
+    return '\r\n'.join(chunks + [current])
+
+
 @app.route('/wedding/<int:wedding_id>/calendar/export.ics')
 @login_required
 def calendar_export_ical(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
+    stamp = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+
+    def event(uid, day, summary, description=''):
+        # All-day events end on the following day; the end date is exclusive.
+        block = [
+            'BEGIN:VEVENT',
+            f'UID:{uid}@wedding-organizer',
+            f'DTSTAMP:{stamp}',
+            f'DTSTART;VALUE=DATE:{day.strftime("%Y%m%d")}',
+            f'DTEND;VALUE=DATE:{(day + timedelta(days=1)).strftime("%Y%m%d")}',
+            f'SUMMARY:{_ical_text(summary)}',
+        ]
+        if description:
+            block.append(f'DESCRIPTION:{_ical_text(description)}')
+        return block + ['END:VEVENT']
+
     lines = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
         'PRODID:-//Wedding Organizer//EN',
-        f'X-WR-CALNAME:{wedding.couple_names} Wedding',
+        f'X-WR-CALNAME:{_ical_text(wedding.couple_names)} Wedding',
     ]
-    # Wedding date
-    wd = wedding.wedding_date
-    lines.extend([
-        'BEGIN:VEVENT',
-        f'DTSTART:{wd.strftime("%Y%m%d")}',
-        f'DTEND:{wd.strftime("%Y%m%d")}',
-        f'SUMMARY:{wedding.couple_names} Wedding Day',
-        'END:VEVENT',
-    ])
-    # Tasks
+    lines += event(f'wedding-{wedding_id}', wedding.wedding_date, f'{wedding.couple_names} Wedding Day')
     for t in wedding.tasks:
         if t.due_date:
-            lines.extend([
-                'BEGIN:VEVENT',
-                f'DTSTART:{t.due_date.strftime("%Y%m%d")}',
-                f'SUMMARY:{t.title}',
-                f'DESCRIPTION:{t.description or ""}',
-                'END:VEVENT',
-            ])
+            lines += event(f'task-{t.id}-wedding-{wedding_id}', t.due_date, t.title, t.description)
     lines.append('END:VCALENDAR')
-    response = make_response('\r\n'.join(lines))
-    response.headers['Content-Type'] = 'text/calendar'
-    response.headers['Content-Disposition'] = f'attachment; filename=wedding_{wedding_id}.ics'
+    response = make_response('\r\n'.join(_ical_fold(line) for line in lines) + '\r\n')
+    response.headers['Content-Type'] = 'text/calendar; charset=utf-8'
+    set_download_filename(response, f'wedding_{wedding_id}.ics')
     return response
 
 # ============================================
@@ -7860,13 +8110,30 @@ STATIONERY_CHECKLIST = [
     ('Rehearsal Dinner Invitations', 'For rehearsal dinner guests'),
 ]
 
+# Checklist name -> the item_type stored when the item is added.
+STATIONERY_ITEM_TYPES = {
+    'Save-the-Dates': 'save_the_date',
+    'Wedding Invitations': 'invitation',
+    'RSVP Cards': 'rsvp_card',
+    'Reception Cards': 'reception_card',
+    'Ceremony Programs': 'program',
+    'Menu Cards': 'menu_card',
+    'Place Cards / Escort Cards': 'place_card',
+    'Table Numbers': 'table_number',
+    'Thank-You Cards': 'thank_you',
+    'Wedding Signs': 'sign',
+    'Favor Tags': 'favor_tag',
+    'Rehearsal Dinner Invitations': 'rehearsal_invitation',
+}
+
 @app.route('/wedding/<int:wedding_id>/invitations/checklist')
 @login_required
 def stationery_checklist(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
     existing = {inv.item_type for inv in wedding.invitations}
     return render_template('invitations/checklist.html', wedding=wedding,
-                         checklist=STATIONERY_CHECKLIST, existing=existing)
+                         checklist=STATIONERY_CHECKLIST, existing=existing,
+                         item_types=STATIONERY_ITEM_TYPES)
 
 # ============================================
 # PROCESSIONAL ORDER VISUALIZATION
@@ -7936,27 +8203,35 @@ def check_reminders():
         with app.app_context():
             try:
                 reminder_threshold = datetime.utcnow() + timedelta(days=3)
-                rows = db.session.query(Task, Wedding).join(
-                    Wedding, Task.wedding_id == Wedding.id
-                ).filter(
-                    Task.completed == False,
-                    Task.reminder_sent == False,
-                    Task.due_date <= reminder_threshold,
-                    Wedding.email.isnot(None),
-                ).all()
+                # Nothing is marked while email is off, so the reminders go out
+                # once it is set up.
+                if not email_is_configured():
+                    rows = []
+                else:
+                    rows = db.session.query(Task, Wedding).join(
+                        Wedding, Task.wedding_id == Wedding.id
+                    ).filter(
+                        Task.completed == False,
+                        Task.reminder_sent == False,
+                        Task.due_date <= reminder_threshold,
+                        Wedding.email.isnot(None),
+                    ).all()
 
                 for task, wedding in rows:
-                    send_reminder_email(
+                    sent = send_reminder_email(
                         to_email=wedding.email,
                         couple_names=wedding.couple_names,
                         task_title=task.title,
                         task_description=task.description,
                         due_date=task.due_date
                     )
+                    if not sent:
+                        logger.warning("Reminder for task %s was not sent; trying again next hour.", task.id)
+                        continue
                     task.reminder_sent = True
+                    # Saved one by one: a later failure must not resend this one.
+                    db.session.commit()
                     logger.info("Reminder sent for task: %s", task.title)
-
-                db.session.commit()
 
             except Exception as e:
                 db.session.rollback()
@@ -8037,7 +8312,7 @@ def inventory_item_add(wedding_id):
             setup_instructions=request.form.get('setup_instructions'),
             return_to=request.form.get('return_to')
         )
-        bin_id = request.form.get('bin_id', type=int)
+        bin_id = owned_id_or_none(InventoryBin, request.form.get('bin_id', type=int), wedding_id)
         if bin_id:
             item.bin_id = bin_id
         if request.form.get('return_by'):
@@ -8070,7 +8345,7 @@ def inventory_item_edit(wedding_id, item_id):
         item.notes = request.form.get('notes')
         item.setup_instructions = request.form.get('setup_instructions')
         item.return_to = request.form.get('return_to')
-        bin_id = request.form.get('bin_id', type=int)
+        bin_id = owned_id_or_none(InventoryBin, request.form.get('bin_id', type=int), wedding_id)
         item.bin_id = bin_id if bin_id else None
         if request.form.get('return_by'):
             item.return_by = datetime.strptime(request.form.get('return_by'), '%Y-%m-%d').date()
@@ -8178,13 +8453,15 @@ def inventory_bin_delete(wedding_id, bin_id):
 @login_required
 def inventory_bin_assign(wedding_id, bin_id):
     """Quick-assign items to a bin."""
-    item_ids = request.form.getlist('item_ids', type=int)
-    for item_id in item_ids:
-        item = InventoryItem.query.get(item_id)
-        if item and item.wedding_id == wedding_id:
-            item.bin_id = bin_id
+    get_entity_or_404(InventoryBin, bin_id, wedding_id)
+    items = InventoryItem.query.filter(
+        InventoryItem.wedding_id == wedding_id,
+        InventoryItem.id.in_(request.form.getlist('item_ids', type=int)),
+    ).all()
+    for item in items:
+        item.bin_id = bin_id
     db.session.commit()
-    flash(f'{len(item_ids)} item(s) assigned to bin.', 'success')
+    flash(f'{len(items)} item(s) assigned to bin.', 'success')
     return redirect(url_for('inventory_bin_view', wedding_id=wedding_id, bin_id=bin_id))
 
 
@@ -8650,7 +8927,7 @@ def day_of_contacts_import_vendors(wedding_id):
             contact = DayOfContact(
                 wedding_id=wedding.id,
                 name=v.contact_name or v.business_name,
-                role=v.vendor_type or 'Vendor',
+                role=(v.category or 'vendor').replace('_', ' ').title(),
                 category='vendor',
                 phone=v.phone,
                 email=v.email,
@@ -8932,6 +9209,7 @@ def get_embed_wedding(token):
     wedding = Wedding.query.filter_by(embed_token=token).first_or_404()
     if not wedding.embed_enabled:
         abort(404)
+    g.allow_framing = True
     return wedding
 
 

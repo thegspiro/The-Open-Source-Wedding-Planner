@@ -186,6 +186,7 @@ chmod +x scripts/backup.sh
 ./scripts/backup.sh /mnt/backups
 
 # Restore from the latest backup
+# (the copies made just before a restore are skipped)
 ./scripts/backup.sh --restore latest
 
 # Restore from a specific backup

@@ -13,6 +13,10 @@
             <div class="form-group">
                 <label for="category">Category</label>
                 <select id="category" name="category">
+                    {# Imported, template and older values may not be in this list; keep them. #}
+                    {% if expense.category and expense.category not in ['venue', 'catering', 'photography', 'videography', 'flowers', 'music', 'attire', 'hair_makeup', 'stationery', 'transportation', 'accommodations', 'gifts', 'favors', 'rehearsal', 'honeymoon', 'legal', 'tips', 'decor', 'other'] %}
+                    <option value="{{ expense.category }}" selected>{{ expense.category }}</option>
+                    {% endif %}
                     <option value="venue" {% if expense.category == 'venue' %}selected{% endif %}>Venue</option>
                     <option value="catering" {% if expense.category == 'catering' %}selected{% endif %}>Catering</option>
                     <option value="photography" {% if expense.category == 'photography' %}selected{% endif %}>Photography</option>

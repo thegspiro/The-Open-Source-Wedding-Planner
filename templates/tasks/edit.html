@@ -38,6 +38,11 @@
                 <label for="category">Category</label>
                 <input type="text" id="category" name="category" value="{{ task.category or '' }}" placeholder="ceremony, reception, etc.">
             </div>
+
+            <div class="form-group">
+                <label for="assigned_to">Assigned To</label>
+                <input type="text" id="assigned_to" name="assigned_to" value="{{ task.assigned_to or '' }}">
+            </div>
         </div>
 
         <div class="form-actions">

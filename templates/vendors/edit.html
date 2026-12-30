@@ -13,6 +13,10 @@
         <div class="form-group">
             <label for="category">Category *</label>
             <select name="category" required id="category">
+                {# Imported, template and older values may not be in this list; keep them. #}
+                {% if vendor.category and vendor.category not in ['photographer', 'videographer', 'caterer', 'florist', 'DJ/band', 'baker', 'officiant', 'hair/makeup', 'planner', 'rentals', 'transportation', 'other'] %}
+                <option value="{{ vendor.category }}" selected>{{ vendor.category }}</option>
+                {% endif %}
                 <option value="">-- Select --</option>
                 <option value="photographer" {% if vendor.category == 'photographer' %}selected{% endif %}>Photographer</option>
                 <option value="videographer" {% if vendor.category == 'videographer' %}selected{% endif %}>Videographer</option>

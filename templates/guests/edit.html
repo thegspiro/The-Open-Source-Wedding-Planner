@@ -117,6 +117,22 @@
             </div>
         </div>
 
+        {% if guest.rsvp_notes or rsvp_answers %}
+        <div class="module-section">
+            <h2>From Their RSVP</h2>
+            <dl>
+                {% if guest.rsvp_notes %}
+                <dt><strong>Note</strong></dt>
+                <dd>{{ guest.rsvp_notes }}</dd>
+                {% endif %}
+                {% for answer in rsvp_answers %}
+                <dt><strong>{{ answer.question.question_text }}</strong></dt>
+                <dd>{{ answer.answer_text }}</dd>
+                {% endfor %}
+            </dl>
+        </div>
+        {% endif %}
+
         <div class="module-section">
             <h2>Plus One</h2>
 

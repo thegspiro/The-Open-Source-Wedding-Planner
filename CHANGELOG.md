@@ -44,6 +44,28 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Phones**: wide tables and the seating floor plan scroll inside their own box instead of making the whole page scroll sideways; the inspiration board's area filter fits the screen
 - **Readable text in all four themes**: small grey text, buttons, status colours and category tags meet the WCAG AA contrast ratio of 4.5:1. The main theme colours are a shade darker as a result. Colours a couple picks for their own printouts and public pages are unchanged
 - **Dark mode**: pages that showed light boxes with near-white text (seating chart, ceremony ideas, setup, guides, calendar, wedding party, print center) now follow dark mode, as do native controls such as drop-downs, and text on filled buttons is dark enough to read
+- **Wedding JSON import restores everything the export holds.** People, ceremony (timeline, readings), reception (timeline, menu, tables), budget (expenses, limits), honeymoon, branding, rehearsal dinner, marriage license, vendor quotes, inventory and many single fields were silently dropped. Links between rows (guest to table and person, item to bin, task to the task it waits on) are kept. What the wedding already has is never overwritten: blanks are filled, a person with the same name is completed, and a table whose number is taken gets the next free one. Older export files still import. Long notes are no longer cut at 500 characters. No schema change
+- **Leaving setup early** no longer breaks the ceremony, reception, honeymoon and setup-wizard forms: saving creates the missing section instead of a server error
+- **Budget setup**: choosing another tier replaces only its own untouched suggestions; it used to delete every expense, including ones the couple had entered
+- **Budget templates**: the three buttons on the Budget page work, and spending is compared with a limit whether the category was typed, picked or came from a template
+- **Editing an expense or vendor** whose category isn't in the list (from a CSV, a template or an older version) no longer changes the category to the first option
+- **Task reminders** are marked as sent only when the mail server accepted them, are kept for later while email is off, and are sent again when the due date changes. **Existing installs:** if email was off or failing, reminders already marked as sent stay marked; change the due date to get one
+- **Guest emails** report failures instead of "Email sent", and a day-of mailing stops after two failures in a row. Mail connections give up after 15 seconds
+- **Custom RSVP answers and guests' notes** can be read: on the questions page, on the guest's edit page and as extra columns at the end of the guest CSV
+- **RSVP names** match whatever the capitals and spacing, so a guest no longer ends up on the list twice. The RSVP deadline and message can be changed or removed while the portal is open
+- **Embed codes** show up on other websites. Every page forbade being framed, including the ones made for it. Only the embed pages, and the RSVP page while embedding is on, allow it now
+- **Clearing a date or time** on the ceremony, reception, budget, vendor, attire, honeymoon, rehearsal and license forms is saved
+- **Wedding party page** lists every member, whichever side they are on
+- **Seating chart**: moving and rotating tables is saved (the page sent no security token), and a new table never repeats a number in use
+- **Tasks**: editing a task no longer erases who it is assigned to. **Generate milestones** no longer fails with a server error
+- **Day-of contacts**: importing vendors no longer fails with a server error
+- **Downloads** work when names contain non-Latin letters, quotes or slashes
+- **Calendar export** (`.ics`) follows the standard: all-day events, escaped text, stable ids
+- **CSV imports** accept rows with missing or extra cells
+- **Honeymoon packing list**, the **stationery checklist** ticks and **hair and makeup on personal timelines** are shown; a new vendor's website is saved; activity log entries for guest groups and tables are saved
+- An inventory item or timeline participant can no longer be linked to a bin or person of another wedding
+- The error page appears after a database error instead of failing itself
+- **`scripts/backup.sh`** works from any folder, so the documented cron line does; `--restore latest` no longer picks the safety copy made by the previous restore; having no backups is explained
 
 ### Upgrade notes
 - **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.

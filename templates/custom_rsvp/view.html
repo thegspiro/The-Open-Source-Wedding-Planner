@@ -43,6 +43,21 @@
                 </div>
             </div>
         </div>
+        {% if q.answers %}
+        <details>
+            <summary>See answers</summary>
+            <div class="table-scroll">
+            <table class="data-table">
+                <thead><tr><th>Guest</th><th>Answer</th></tr></thead>
+                <tbody>
+                    {% for answer in q.answers|sort(attribute='guest.name') %}
+                    <tr><td>{{ answer.guest.name }}</td><td>{{ answer.answer_text }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </details>
+        {% endif %}
         <div class="form-actions">
             <form method="POST" action="{{ url_for('custom_rsvp_questions_toggle', wedding_id=wedding.id, question_id=q.id) }}" class="form-inline">
                 <button type="submit" class="btn-small {% if q.active %}btn-success{% else %}btn-secondary{% endif %}">

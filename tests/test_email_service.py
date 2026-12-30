@@ -24,7 +24,7 @@ class FakeSMTP:
 
     instances = []
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, timeout=None):
         self.host = host
         self.port = port
         self.started_tls = False
