@@ -17,6 +17,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 from flask import abort, g, request, session
+from flask.sessions import SecureCookieSessionInterface
 
 
 # ============================================
@@ -219,13 +220,30 @@ def init_security_headers(app):
 # SESSION SECURITY
 # ============================================
 
+class SchemeAwareSessionInterface(SecureCookieSessionInterface):
+    """Mark the session cookie Secure whenever the visitor is on HTTPS.
+
+    The flag used to be always on outside debug mode. Browsers discard a Secure
+    cookie received over plain HTTP, so signing in at http://<server-ip>:4345,
+    the address the Unraid button opens, failed with "CSRF token missing or
+    invalid" for every visitor.
+    """
+
+    def get_cookie_secure(self, app):
+        if super().get_cookie_secure(app):
+            return True
+        # A proxy may be terminating HTTPS without TRUST_PROXY being set, in
+        # which case request.is_secure is False. Reading the header directly is
+        # safe here: forging it can only make the sender's own cookie stricter.
+        forwarded = request.headers.get('X-Forwarded-Proto', '')
+        return request.is_secure or forwarded.split(',')[0].strip().lower() == 'https'
+
+
 def init_session_security(app):
     """Harden session configuration."""
+    app.session_interface = SchemeAwareSessionInterface()
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-    # Enable Secure flag when not in debug mode
-    if not app.debug:
-        app.config['SESSION_COOKIE_SECURE'] = True
     app.config['PERMANENT_SESSION_LIFETIME'] = 86400  # 24 hours
 
 
