@@ -539,3 +539,16 @@ class TestBackupScript:
         assert len(kept) == 30
         assert kept[0] == "wedding_organizer_20200103_000000.db"
         assert safety.exists()
+
+    def test_restoring_the_oldest_safety_copy_does_not_delete_it(self, install):
+        backups = install / "backups"
+        backups.mkdir()
+        source = backups / "wedding_organizer_pre_restore_20200101_000000.db"
+        shutil.copy(install / "instance" / "wedding_organizer.db", source)
+        for i in range(2, 31):
+            (backups / f"wedding_organizer_pre_restore_202001{i:02d}_000000.db").write_text("x")
+        self._write(install, "broken")
+        result = self._run(install, "--restore", f"backups/{source.name}", cwd=install)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._read(install) == "original"
+        assert source.exists()

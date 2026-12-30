@@ -57,10 +57,11 @@ list_newest_first() {
     done | sort -r | while IFS= read -r file; do printf '%s/%s\n' "$2" "$file"; done
 }
 
-# Keep the newest $MAX_BACKUPS files of one kind.
+# Keep the newest $MAX_BACKUPS files of one kind, and never delete $3 (optional).
 rotate() {
     local removed=0 file
     while IFS= read -r file; do
+        if [[ -n "${3:-}" && "$file" -ef "$3" ]]; then continue; fi
         rm -f -- "$file"
         removed=$((removed + 1))
     done < <(list_newest_first "$1" "$2" | tail -n "+$((MAX_BACKUPS + 1))")
@@ -91,11 +92,12 @@ if [[ "${1:-}" == "--restore" ]]; then
         mkdir -p "$BACKUP_DIR"
         cp "$DB_PATH" "$SAFETY"
         info "Current database backed up to: $SAFETY"
-        rotate safety "$BACKUP_DIR"
     fi
 
     cp "$RESTORE_FILE" "$DB_PATH"
     info "Database restored successfully!"
+    # Only now: the copy being restored may itself be the oldest safety copy.
+    rotate safety "$BACKUP_DIR" "$RESTORE_FILE"
     info "Restart the container: docker-compose restart"
     exit 0
 fi
