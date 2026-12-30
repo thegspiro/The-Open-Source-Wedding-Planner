@@ -17,6 +17,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Edit buttons** for the 15 sections that could only add and delete: photo shots, music, flowers, stationery, accommodations, hair & makeup, contingency plans, tips, gifts, speeches, favors, signage, the wedding day packing list, day-of contacts and vendor quotes. Done, sent and packed marks are kept when an entry is edited. No schema change
 - **Password reset**: "Forgot your password?" on the log in page emails a link that works once, within an hour. It needs the email settings plus the new `APP_URL`. Without email, `flask reset-password you@example.com` on the server prints a link (see TROUBLESHOOTING.md). No schema change
 - **Closing sign-ups**: set `ALLOW_REGISTRATION=false` to stop new accounts being created. The default stays open, and the first account can always be created
+- **MIT License**: the project now has a `LICENSE` file
 
 ### Security
 - **CI dependency audit** ignores Pillow advisory GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) until Pillow releases a fix. It is a crash in `ImageMath`, which neither the app nor WeasyPrint (the only thing that installs Pillow) uses. The audit had failed on every run since 2026-12-22, which also kept the GHCR image from being published

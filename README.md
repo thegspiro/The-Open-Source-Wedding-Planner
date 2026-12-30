@@ -192,7 +192,7 @@ See [INSTALL.md](INSTALL.md#database-backups) for automated backup setup.
 
 ## 📄 License
 
-Open source - free for personal and commercial use
+Free for personal and commercial use under the [MIT License](LICENSE).
 
 ---
 
