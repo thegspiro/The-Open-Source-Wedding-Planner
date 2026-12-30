@@ -14,6 +14,13 @@ All notable changes to the Wedding Organizer are documented in this file.
 - Wedding JSON export/import includes `inspiration_ideas`; tasks, photo shots, vendors and ideas now carry `id` so links survive an import (ideas whose task, shot or vendor id isn't in the file are imported with that link cleared); ideas keep their saved dates
 
 - **Pre-built image**: `ghcr.io/thegspiro/the-open-source-wedding-planner` (`latest` and `sha-<commit>`, `linux/amd64`) is published after CI passes on `main`
+- **Wedding Details page** (`/wedding/<id>/details`, from the dashboard and All Modules): change the names, date, email and phone after setup. Owners can delete the wedding there after typing its names
+- **People**: add and remove people getting married. Guests, wedding party and attire linked to a removed person stay
+- **Wedding party**: edit and remove members
+- **Reception**: add and remove menu items and timeline items. Entrees become the meal choices on the online RSVP
+- **Ceremony**: add and remove readings, remove timeline items
+- **Tasks**: Clear Milestones button
+- **Comments** on vendors, tasks, expenses and guests, at the bottom of their edit pages. Deleting an item deletes its comments. No schema change for any of these
 
 ### Security
 - **CI dependency audit** ignores Pillow advisory GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) until Pillow releases a fix. It is a crash in `ImageMath`, which neither the app nor WeasyPrint (the only thing that installs Pillow) uses. The audit had failed on every run since 2026-12-22, which also kept the GHCR image from being published

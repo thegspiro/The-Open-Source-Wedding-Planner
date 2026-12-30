@@ -60,8 +60,23 @@
                 <div class="stat-label">Attire Items</div>
             </div>
         </div>
+        <form method="POST" action="{{ url_for('person_delete', wedding_id=wedding.id, person_id=person.id) }}" style="margin-top: 1rem;">
+            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Remove this person? Their guests, wedding party and attire stay, without the link to them.')">Remove</button>
+        </form>
     </div>
     {% endfor %}
+</div>
+
+<div class="form-container">
+    <h2>Add a Person</h2>
+    <form method="POST" action="{{ url_for('person_add', wedding_id=wedding.id) }}">
+        <div class="form-group">
+            <label for="name">Name *</label>
+            <input type="text" id="name" name="name" maxlength="200" required>
+        </div>
+        <button type="submit" class="btn-primary btn-small">Add Person</button>
+    </form>
+    <p class="form-help">Adding or removing someone does not change the names shown for the wedding. Edit those in <a href="{{ url_for('wedding_details', wedding_id=wedding.id) }}">Wedding Details</a>.</p>
 </div>
 
 <style>

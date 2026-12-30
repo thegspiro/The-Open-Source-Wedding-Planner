@@ -19,6 +19,9 @@
     <a href="{{ url_for('people_view', wedding_id=wedding.id) }}" class="dashboard-card module-link">
         <div class="card-icon">💑</div><h3>People</h3><p class="stat-label">People getting married</p>
     </a>
+    <a href="{{ url_for('wedding_details', wedding_id=wedding.id) }}" class="dashboard-card module-link">
+        <div class="card-icon">✏️</div><h3>Wedding Details</h3><p class="stat-label">Names, date &amp; contact details</p>
+    </a>
     <a href="{{ url_for('day_of_view', wedding_id=wedding.id) }}" class="dashboard-card module-link">
         <div class="card-icon">📅</div><h3>Day-Of Timeline</h3><p class="stat-label">Master wedding day schedule</p>
     </a>

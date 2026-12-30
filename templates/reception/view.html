@@ -99,23 +99,60 @@
     <div class="table-scroll">
     <table class="data-table">
         <thead>
-            <tr><th>Course</th><th>Name</th><th>Description</th><th>Dietary Tags</th></tr>
+            <tr><th>Course</th><th>Name</th><th>Description</th><th>Dietary Tags</th><th>Actions</th></tr>
         </thead>
         <tbody>
             {% for item in menu_items %}
             <tr>
-                <td>{{ item.course or '-' }}</td>
+                <td>{{ menu_courses.get(item.course, item.course) or '-' }}</td>
                 <td>{{ item.name }}</td>
                 <td>{{ item.description or '-' }}</td>
                 <td>{{ item.dietary_tags or '-' }}</td>
+                <td>
+                <form method="POST" action="{{ url_for('reception_menu_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
+                    <button type="submit" class="btn-danger btn-small" onclick="return confirm('Remove this menu item?')">Remove</button>
+                </form>
+                </td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
     </div>
     {% else %}
-    <p class="empty-message">No menu items yet. Edit reception details to add menu items.</p>
+    <p class="empty-message">No menu items yet.</p>
     {% endif %}
+
+    <div class="info-card" style="margin-top: 1.5rem;">
+        <h3>Add a Menu Item</h3>
+        <form method="POST" action="{{ url_for('reception_menu_add', wedding_id=wedding.id) }}">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="menu-course">Course</label>
+                    <select id="menu-course" name="course">
+                        {% for value, label in menu_courses.items() %}
+                        <option value="{{ value }}" {% if value == 'entree' %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="form-help">Guests pick their meal from the entrees when they RSVP online.</p>
+                </div>
+                <div class="form-group">
+                    <label for="menu-name">Name *</label>
+                    <input type="text" id="menu-name" name="name" maxlength="200" required>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="menu-description">Description</label>
+                    <input type="text" id="menu-description" name="description">
+                </div>
+                <div class="form-group">
+                    <label for="menu-dietary">Dietary Tags</label>
+                    <input type="text" id="menu-dietary" name="dietary_tags" maxlength="200" placeholder="e.g., vegetarian, gluten-free">
+                </div>
+            </div>
+            <button type="submit" class="btn-primary btn-small">Add Menu Item</button>
+        </form>
+    </div>
 </div>
 
 <!-- Tab: Entertainment -->
@@ -151,13 +188,47 @@
                     <span>Duration: {{ item.duration_seconds // 60 }}:{{ '%02d' % (item.duration_seconds % 60) }}</span>
                     {% endif %}
                 </div>
+                <form method="POST" action="{{ url_for('reception_timeline_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
+                    <button type="submit" class="btn-danger btn-small" onclick="return confirm('Remove this timeline item?')">Remove</button>
+                </form>
             </div>
         </div>
         {% endfor %}
     </div>
     {% else %}
-    <p class="empty-message">No timeline items yet. Edit reception details to build your reception timeline.</p>
+    <p class="empty-message">No timeline items yet.</p>
     {% endif %}
+
+    <div class="info-card" style="margin-top: 1.5rem;">
+        <h3>Add a Timeline Item</h3>
+        <form method="POST" action="{{ url_for('reception_timeline_add', wedding_id=wedding.id) }}">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="timeline-order">Order</label>
+                    <input type="number" id="timeline-order" name="order" min="1" value="{{ timeline_items|length + 1 }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="timeline-name">Item Name *</label>
+                    <input type="text" id="timeline-name" name="item_name" maxlength="200" required placeholder="e.g., First dance">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="timeline-time">Time</label>
+                    <input type="time" id="timeline-time" name="scheduled_time">
+                </div>
+                <div class="form-group">
+                    <label for="timeline-duration">Duration (seconds)</label>
+                    <input type="number" id="timeline-duration" name="duration_seconds" min="0" placeholder="e.g., 180">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="timeline-description">Description</label>
+                <textarea id="timeline-description" name="description" rows="2"></textarea>
+            </div>
+            <button type="submit" class="btn-primary btn-small">Add Item</button>
+        </form>
+    </div>
 </div>
 
 <!-- Tab: Seating -->

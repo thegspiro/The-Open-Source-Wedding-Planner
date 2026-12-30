@@ -18,6 +18,7 @@
         <a href="{{ url_for('task_add', wedding_id=wedding.id) }}" class="btn-primary btn-small">+ Add Task</a>
         <a href="{{ url_for('guest_add', wedding_id=wedding.id) }}" class="btn-primary btn-small">+ Add Guest</a>
         <a href="{{ url_for('calendar_view', wedding_id=wedding.id) }}" class="btn-secondary btn-small">Calendar</a>
+        <a href="{{ url_for('wedding_details', wedding_id=wedding.id) }}" class="btn-secondary btn-small">Edit Details</a>
     </div>
 </div>
 

@@ -19,7 +19,7 @@
 <div class="tabs" role="tablist" aria-label="Ceremony sections">
     <button type="button" id="ceremony-details-tab" class="tab-btn active" role="tab" aria-selected="true" aria-controls="details-tab" tabindex="0">Details</button>
     <button type="button" id="ceremony-timeline-tab" class="tab-btn" role="tab" aria-selected="false" aria-controls="timeline-tab" tabindex="-1">Timeline <span class="tab-count">{{ timeline_items|length }}</span></button>
-    {% if ceremony.has_special_readings %}<button type="button" id="ceremony-readings-tab" class="tab-btn" role="tab" aria-selected="false" aria-controls="readings-tab" tabindex="-1">Readings</button>{% endif %}
+    <button type="button" id="ceremony-readings-tab" class="tab-btn" role="tab" aria-selected="false" aria-controls="readings-tab" tabindex="-1">Readings <span class="tab-count">{{ readings|length }}</span></button>
     <button type="button" id="ceremony-ideas-tab" class="tab-btn" role="tab" aria-selected="false" aria-controls="ideas-tab" tabindex="-1">Ideas {% if included_elements %}<span class="tab-count">{{ included_elements|length }}</span>{% endif %}</button>
 </div>
 
@@ -34,7 +34,7 @@
             <div class="detail-row"><span class="detail-label">Venue</span><span class="detail-value {% if not ceremony.venue_name %}not-set{% endif %}">{{ ceremony.venue_name or 'Not set' }}</span></div>
             <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value {% if not ceremony.venue_address %}not-set{% endif %}">{{ ceremony.venue_address or 'Not set' }}</span></div>
             <div class="detail-row"><span class="detail-label">Time</span><span class="detail-value {% if not ceremony.start_time %}not-set{% endif %}">{{ ceremony.start_time.strftime('%I:%M %p') if ceremony.start_time else 'Not set' }}</span></div>
-            <div class="detail-row"><span class="detail-label">Duration</span><span class="detail-value">{{ ceremony.duration_minutes }} minutes</span></div>
+            <div class="detail-row"><span class="detail-label">Duration</span><span class="detail-value">{{ ceremony.duration_minutes ~ ' minutes' if ceremony.duration_minutes else 'Not set' }}</span></div>
         </div>
 
         <div class="info-card">
@@ -131,6 +131,9 @@
                     <span>Participants: {{ item.participants }}</span>
                     {% endif %}
                 </div>
+                <form method="POST" action="{{ url_for('ceremony_timeline_delete', wedding_id=wedding.id, item_id=item.id) }}" class="form-inline">
+                    <button type="submit" class="btn-danger btn-small" onclick="return confirm('Remove this timeline item?')">Remove</button>
+                </form>
             </div>
         </div>
         {% endfor %}
@@ -141,7 +144,6 @@
 </div>
 
 <!-- Tab: Readings -->
-{% if ceremony.has_special_readings %}
 <div class="tab-panel" id="readings-tab" role="tabpanel" aria-labelledby="ceremony-readings-tab" hidden data-print-title="Readings">
     {% if readings %}
     <div class="info-cards-grid">
@@ -151,21 +153,49 @@
                 <span class="card-icon-sm">📖</span>
                 <h3>{{ reading.title }}</h3>
             </div>
-            <div class="detail-row"><span class="detail-label">Author</span><span class="detail-value">{{ reading.author }}</span></div>
-            <div class="detail-row"><span class="detail-label">Reader</span><span class="detail-value">{{ reading.reader_name }}</span></div>
+            <div class="detail-row"><span class="detail-label">Author</span><span class="detail-value">{{ reading.author or 'Not set' }}</span></div>
+            <div class="detail-row"><span class="detail-label">Reader</span><span class="detail-value">{{ reading.reader_name or 'Not set' }}</span></div>
             {% if reading.text_content %}
             <div style="margin-top: 0.75rem; padding: 0.75rem; background: var(--color-border-light); border-radius: var(--radius-sm); font-size: 0.88rem; color: var(--color-text-light); line-height: 1.6; font-style: italic;">
                 {{ reading.text_content }}
             </div>
             {% endif %}
+                <form method="POST" action="{{ url_for('ceremony_reading_delete', wedding_id=wedding.id, reading_id=reading.id) }}" class="form-inline">
+                    <button type="submit" class="btn-danger btn-small" onclick="return confirm('Remove this reading?')">Remove</button>
+                </form>
         </div>
         {% endfor %}
     </div>
     {% else %}
     <p class="empty-message">No readings added yet.</p>
     {% endif %}
+
+    <div class="info-card" style="margin-top: 1.5rem;">
+        <h3>Add a Reading</h3>
+        <form method="POST" action="{{ url_for('ceremony_reading_add', wedding_id=wedding.id) }}">
+            <input type="hidden" name="order" value="{{ readings|length + 1 }}">
+            <div class="form-group">
+                <label for="reading-title">Title *</label>
+                <input type="text" id="reading-title" name="title" maxlength="200" required>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="reading-author">Author</label>
+                    <input type="text" id="reading-author" name="author" maxlength="200">
+                </div>
+                <div class="form-group">
+                    <label for="reading-reader">Read By</label>
+                    <input type="text" id="reading-reader" name="reader_name" maxlength="200">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="reading-text">Text</label>
+                <textarea id="reading-text" name="text_content" rows="4"></textarea>
+            </div>
+            <button type="submit" class="btn-primary btn-small">Add Reading</button>
+        </form>
+    </div>
 </div>
-{% endif %}
 
 <!-- Tab: Ideas -->
 <div class="tab-panel" id="ideas-tab" role="tabpanel" aria-labelledby="ceremony-ideas-tab" hidden data-print-title="Included Ideas">
