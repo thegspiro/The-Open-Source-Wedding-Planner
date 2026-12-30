@@ -879,6 +879,8 @@ main.container { padding-top: 2rem; padding-bottom: 2rem; }
 /* ============================================
    Tables
    ============================================ */
+/* Wide tables scroll inside this wrapper instead of widening the page. */
+.table-scroll { max-width: 100%; overflow-x: auto; }
 .data-table {
     width: 100%;
     background: var(--color-bg-card);
@@ -2921,6 +2923,7 @@ footer p { margin: 0; }
 .idea-filters .form-actions { margin-top: 0; }
 .idea-area-filter {
     flex-basis: 100%;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem 1rem;
@@ -2930,6 +2933,8 @@ footer p { margin: 0; }
 }
 .idea-area-filter legend { font-weight: 600; margin-bottom: 0.25rem; width: 100%; }
 .idea-area-filter label { font-weight: normal; white-space: nowrap; }
+/* .form-group stretches inputs to 100%, which pushed these labels off a phone. */
+.idea-area-filter input[type="checkbox"] { width: auto; }
 
 /* ============================================
    Print Styles (Global)
@@ -3016,6 +3021,7 @@ footer p { margin: 0; }
     }
 
     /* Tables */
+    .table-scroll { overflow: visible !important; }
     .data-table {
         font-size: 9pt;
     }

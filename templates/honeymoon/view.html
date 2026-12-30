@@ -66,6 +66,7 @@
     </form>
 
     {% if packing_items %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -96,6 +97,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-state">No packing items added yet. Use the form above to start your packing list.</p>
     {% endif %}

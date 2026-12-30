@@ -46,6 +46,7 @@
 <h2 style="font-family: var(--font-heading); font-size: 1.15rem; margin-bottom: 0.75rem;">Items in This Bin</h2>
 
 {% if bin.items %}
+<div class="table-scroll">
 <table class="data-table">
     <thead>
         <tr><th>Item</th><th>Category</th><th>Qty</th><th>Status</th><th>Actions</th></tr>
@@ -77,6 +78,7 @@
         {% endfor %}
     </tbody>
 </table>
+</div>
 {% else %}
 <p class="empty-message">No items assigned to this bin yet.</p>
 {% endif %}

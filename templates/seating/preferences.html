@@ -69,6 +69,7 @@
     <h3 style="color: #4caf50; margin-top: 1rem;">Seat Together</h3>
     {% set together = preferences|selectattr('preference_type', 'equalto', 'together')|list %}
     {% if together %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -97,6 +98,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No "seat together" preferences.</p>
     {% endif %}
@@ -104,6 +106,7 @@
     <h3 style="color: #f44336; margin-top: 1.5rem;">Keep Apart</h3>
     {% set apart = preferences|selectattr('preference_type', 'equalto', 'apart')|list %}
     {% if apart %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -132,6 +135,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No "keep apart" preferences.</p>
     {% endif %}

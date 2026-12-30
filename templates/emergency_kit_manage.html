@@ -79,6 +79,7 @@
             {{ items|selectattr('packed')|list|length }} packed
         </span>
     </h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -128,6 +129,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endif %}
 {% endfor %}

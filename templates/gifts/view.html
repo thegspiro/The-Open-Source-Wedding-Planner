@@ -28,6 +28,7 @@
 {% if gift_list %}
 <div class="module-section">
     <h2>{{ event_label }} ({{ gift_list|length }})</h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -62,6 +63,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endif %}
 {% endmacro %}

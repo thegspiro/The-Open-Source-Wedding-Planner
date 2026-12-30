@@ -37,6 +37,7 @@
 
 {% if items %}
 <h2 style="font-family: var(--font-heading); margin: 2rem 0 1rem;">Your Timeline ({{ items|length }} timed items)</h2>
+<div class="table-scroll">
 <table class="data-table">
     <thead>
         <tr><th>Time</th><th>Event</th><th>Category</th><th>Location</th></tr>
@@ -52,6 +53,7 @@
         {% endfor %}
     </tbody>
 </table>
+</div>
 {% endif %}
 
 <div class="page-actions">

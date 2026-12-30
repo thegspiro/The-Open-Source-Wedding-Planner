@@ -42,6 +42,7 @@
 {% if contact_list %}
 <div class="module-section">
     <h3>{{ section_label }} ({{ contact_list|length }})</h3>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Name</th><th>Role</th><th>Phone</th><th>Arrival</th><th>Location</th><th></th></tr>
@@ -63,6 +64,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endif %}
 {% endmacro %}

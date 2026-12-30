@@ -30,6 +30,7 @@
 <div class="module-section">
     <h2>Current Collaborators</h2>
     {% if users %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -65,6 +66,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <h2>No Collaborators Yet</h2>

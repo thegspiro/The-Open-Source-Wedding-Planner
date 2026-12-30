@@ -40,6 +40,7 @@
             {% if m_hours > 0 %}{{ m_hours }}h {% endif %}{{ m_minutes }}m
         </p>
         {% if moment_data.songs %}
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -66,6 +67,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         {% endif %}
     </div>
     {% endfor %}
@@ -79,6 +81,7 @@
         <p style="color: #c0392b; font-weight: bold; margin-bottom: 10px;">
             These songs should NOT be played at any point during the wedding.
         </p>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -97,6 +100,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </div>
 </div>
 {% endif %}

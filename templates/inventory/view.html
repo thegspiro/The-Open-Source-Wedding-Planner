@@ -56,6 +56,7 @@
     </div>
 
     {% if items %}
+    <div class="table-scroll">
     <table class="data-table" id="items-table">
         <thead>
             <tr>
@@ -114,6 +115,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <div class="empty-state">
         <h2>No Inventory Items Yet</h2>
@@ -221,6 +223,7 @@
     {% set rental_items = items|selectattr('source', 'equalto', 'rented')|list %}
     {% if rental_items %}
     <p class="form-help" style="margin-bottom: 1rem;">Track all rented items to ensure timely returns. Items with return deadlines are highlighted.</p>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr><th>Item</th><th>Qty</th><th>From</th><th>Return By</th><th>Return To</th><th>Status</th><th>Cost</th></tr>
@@ -245,6 +248,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">No rental items tracked yet. Items marked as "rented" will appear here.</p>
     {% endif %}

@@ -31,6 +31,7 @@
     {% if results.guests %}
     <div class="module-section">
         <h2>Guests ({{ results.guests|length }})</h2>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -51,12 +52,14 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </div>
     {% endif %}
 
     {% if results.vendors %}
     <div class="module-section">
         <h2>Vendors ({{ results.vendors|length }})</h2>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -83,12 +86,14 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </div>
     {% endif %}
 
     {% if results.tasks %}
     <div class="module-section">
         <h2>Tasks ({{ results.tasks|length }})</h2>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -115,12 +120,14 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </div>
     {% endif %}
 
     {% if results.expenses %}
     <div class="module-section">
         <h2>Expenses ({{ results.expenses|length }})</h2>
+        <div class="table-scroll">
         <table class="data-table">
             <thead>
                 <tr>
@@ -147,6 +154,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
     </div>
     {% endif %}
 

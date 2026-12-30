@@ -312,6 +312,7 @@
     {% endif %}
 
     {% if tables or fixtures %}
+    <div class="table-scroll">
     <div class="seating-floor" id="floor-plan" style="min-width: {{ canvas_w }}px; min-height: {{ canvas_h }}px;">
         {% for table in tables %}
         {% set fd = table_floor_data[table.id] %}
@@ -375,6 +376,7 @@
             <div class="fixture-label">{{ f.label or ft.get('label', f.fixture_type) }}</div>
         </div>
         {% endfor %}
+    </div>
     </div>
     {% else %}
     <div class="empty-state">
@@ -554,6 +556,7 @@
     </div>
     {% endif %}
 
+    <div class="table-scroll">
     <table class="data-table" id="unassigned-table">
         <thead>
             <tr>
@@ -600,6 +603,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% else %}
     <p class="empty-message">
         {% if tables %}All attending guests have been assigned to tables!{% else %}Add tables first, then assign guests.{% endif %}

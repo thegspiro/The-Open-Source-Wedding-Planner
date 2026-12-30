@@ -12,6 +12,7 @@
 {% for category, quotes in grouped_quotes.items() %}
 <div class="module-section">
     <h2>{{ category|replace('_', ' ')|title }}</h2>
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -51,6 +52,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
 </div>
 {% endfor %}
 {% else %}
