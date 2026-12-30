@@ -28,4 +28,6 @@ ENV PYTHONUNBUFFERED=1
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:4345/health')" || exit 1
 
+# Runs the app as the owner of the data folder instead of root (see the script)
+ENTRYPOINT ["sh", "/app/docker-entrypoint.sh"]
 CMD ["gunicorn", "--bind", "0.0.0.0:4345", "--workers", "2", "--threads", "2", "--preload", "app:app"]

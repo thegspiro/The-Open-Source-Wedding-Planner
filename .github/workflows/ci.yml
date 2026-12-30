@@ -184,6 +184,31 @@ jobs:
           docker logs wedding-ci
           exit 1
 
+      # The app must run as the data folder's owner, take over a database an
+      # earlier version created as root, and hold no root capabilities.
+      - name: Check it gives up root
+        run: |
+          mkdir -p "$RUNNER_TEMP/data"
+          touch "$RUNNER_TEMP/data/wedding_organizer.db"
+          sudo chown 0:0 "$RUNNER_TEMP/data/wedding_organizer.db"
+          sudo chown 99:100 "$RUNNER_TEMP/data"
+          docker run -d --name wedding-owner -e SECRET_KEY=ci-smoke-test \
+            -v "$RUNNER_TEMP/data:/app/instance" wedding-organizer:ci
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Running}}' wedding-owner)
+            [ "$status" = true ] || break
+            if docker exec wedding-owner python -c "import urllib.request; urllib.request.urlopen('http://localhost:4345/health')" 2>/dev/null; then
+              docker exec wedding-owner grep -E '^(Uid|CapEff|CapBnd)' /proc/1/status
+              docker exec wedding-owner grep -Pq '^Uid:\t99\t' /proc/1/status
+              docker exec wedding-ci grep -Pq '^CapEff:\t0+$' /proc/1/status
+              test "$(stat -c %u "$RUNNER_TEMP/data/wedding_organizer.db")" = 99
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs wedding-owner
+          exit 1
+
       - name: Container logs
         if: always()
         run: docker logs wedding-ci || true

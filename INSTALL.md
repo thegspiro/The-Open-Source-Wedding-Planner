@@ -422,6 +422,8 @@ sudo chown -R 1000:1000 instance/
 ```
 If you use [nightly auto-updates](#automatic-nightly-updates-docker-compose) with a clone that root does not own, this leaves `instance/` owned by an account other than the clone's owner, and the updater refuses to run until you rerun the `chown` in [Who owns the clone](#who-owns-the-clone). That `chown` gives back only the `instance/` folder itself, not the database inside it.
 
+**Which account the app runs as:** whichever owns the folder holding the database (`instance/` for Docker Compose). If that is root, the app keeps user ID 0 but without any of root's special permissions. To run it as another account, give that account the folder and restart. If the log says `Starting as root, as earlier versions did`, the switch wasn't possible and the line says why; the app still works.
+
 **Container won't start:**
 ```bash
 # Check logs for errors
