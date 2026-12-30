@@ -39,6 +39,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - **Public Travel page** (website embed): no longer fails with a server error when a hotel has a rate. The rate is shown exactly as entered, and the booking deadline now appears
 - **Public Events page** (website embed): section headings use a fixed dark colour, so a pale secondary brand colour can't make them vanish (the brand colour is now the line under them); times read `3:30 PM` instead of `15:30:00`; the rehearsal dinner's time now appears
 - **Sign-up and Settings**: the "How will you be using" choice, colour themes and light/dark mode can be chosen with the keyboard. They were removed from the tab order, so sign-up could not be completed without a mouse
+- **Main menu on computers**: Dashboard, Guests, Budget and the other links had no room and were invisible for most couples' names. They now have their own row under the top bar. The wedding search box and Log Out match the rest of the bar, and page titles no longer touch it
 
 ### Upgrade notes
 - **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.

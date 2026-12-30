@@ -154,8 +154,8 @@
     background: #1c1917;
 }
 
-[data-mode="dark"] .wedding-nav form input[type="text"],
-[data-mode="dark"] .navbar form input[type="text"] {
+[data-mode="dark"] .wedding-nav form input[type="search"],
+[data-mode="dark"] .navbar form input[type="search"] {
     background: #1c1917;
     border-color: var(--color-border);
     color: var(--color-text);
@@ -280,8 +280,8 @@ body {
 }
 
 /* Search in nav */
-.wedding-nav form input[type="text"],
-.navbar form input[type="text"] {
+.wedding-nav form input[type="search"],
+.navbar form input[type="search"] {
     padding: 0.4rem 0.75rem;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-xl);
@@ -291,8 +291,8 @@ body {
     color: var(--color-text);
     transition: all var(--transition);
 }
-.wedding-nav form input[type="text"]:focus,
-.navbar form input[type="text"]:focus {
+.wedding-nav form input[type="search"]:focus,
+.navbar form input[type="search"]:focus {
     outline: none;
     border-color: var(--color-primary-light);
     box-shadow: 0 0 0 3px rgba(183,110,121,0.1);
@@ -345,10 +345,16 @@ body {
 .badge-friend { background: var(--color-success-bg); color: var(--color-success); }
 .badge-self { background: var(--color-primary-bg); color: var(--color-primary); }
 .btn-logout {
-    opacity: 0.7;
+    background: none;
+    border: none;
+    color: var(--color-text-light);
+    font-family: inherit;
+    font-weight: 500;
+    padding: 0.4rem 0.75rem;
+    cursor: pointer;
     font-size: 0.85rem;
 }
-.btn-logout:hover { opacity: 1; color: var(--color-danger) !important; }
+.btn-logout:hover { color: var(--color-danger) !important; }
 .visually-hidden {
     position: absolute;
     width: 1px;
@@ -368,6 +374,8 @@ main {
     min-height: calc(100vh - var(--header-height) - 80px);
     padding: 2rem 0;
 }
+/* .container's side padding would otherwise reset the space above and below. */
+main.container { padding-top: 2rem; padding-bottom: 2rem; }
 
 /* ============================================
    Page Headers
@@ -2407,6 +2415,30 @@ footer p { margin: 0; }
     .handler-summary-grid { grid-template-columns: 1fr; }
     .calc-grid { grid-template-columns: 1fr; }
     .navbar-top-row .logo { max-width: 34%; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* On wider screens the module links get their own row, so the couple's names,
+   search and account links can never squeeze them out. */
+@media (min-width: 769px) {
+    .navbar-wedding { height: auto; }
+    .navbar-wedding .container {
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+        height: auto;
+        padding-top: 0.6rem;
+    }
+    .navbar-wedding .nav-menu { display: contents; }
+    .navbar-wedding .nav-links { margin-left: auto; }
+    .wedding-nav {
+        order: 1;
+        flex: 1 0 100%;
+        padding: 0.35rem 0 0.5rem;
+        border-top: 1px solid var(--color-border-light);
+    }
+    .module-nav { flex: 1; min-width: 0; }
+    .global-search { flex-shrink: 0; }
+    .navbar-top-row { min-width: 0; flex-shrink: 1; }
+    .wedding-name { overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ============================================
