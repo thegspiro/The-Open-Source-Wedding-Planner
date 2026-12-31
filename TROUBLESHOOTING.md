@@ -214,6 +214,18 @@ guest_count = (wedding.reception.expected_guest_count
 
 ## General Issues
 
+### I forgot my password
+
+If email and `APP_URL` are set up (see INSTALL.md), use **Forgot your password?** on the log in page. Otherwise, or if the email doesn't arrive, create a reset link on the server. Reset emails are only sent through a mail server with a trusted certificate, so with a self-signed one the log shows `CERTIFICATE_VERIFY_FAILED` and you need this command:
+
+```bash
+docker exec -e SKIP_REMINDER_THREAD=1 wedding-organizer flask reset-password you@example.com
+```
+
+Replace `wedding-organizer` with your container's name if it differs. On Unraid you can open the container's console and run the part from `flask` on, with `SKIP_REMINDER_THREAD=1` in front. The command prints a link that works once, within an hour. If it prints only a path, open that path on the address you normally use. Anyone with the link can set the password, so don't share it more widely than you need to.
+
+Changing a password signs that account out on every other device.
+
 ### Date/time fields cause errors
 
 **Symptom:** Submitting a form with date or time fields causes a 500 error.

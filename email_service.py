@@ -1,5 +1,6 @@
 import logging
 import smtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
@@ -37,10 +38,14 @@ def _get_smtp_config():
     }
 
 
-def _send_message(msg, from_email_override=None):
+def _send_message(msg, from_email_override=None, verify_server=False):
     """Send a MIMEBase message via SMTP.
 
     Returns True on success, False if email is not configured or on error.
+
+    verify_server refuses a mail server whose certificate isn't trusted, for
+    messages that give access to an account. It is off by default because
+    smtplib doesn't check certificates and some home servers sign their own.
     """
     cfg = _get_smtp_config()
 
@@ -54,7 +59,10 @@ def _send_message(msg, from_email_override=None):
 
     try:
         with smtplib.SMTP(cfg['host'], cfg['port']) as server:
-            server.starttls()
+            if verify_server:
+                server.starttls(context=ssl.create_default_context())
+            else:
+                server.starttls()
             server.login(cfg['user'], cfg['password'])
             server.send_message(msg)
         logger.info("Email sent to %s: %s", msg['To'], msg['Subject'])

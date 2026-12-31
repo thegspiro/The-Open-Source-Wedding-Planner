@@ -46,6 +46,7 @@ docker-compose up -d --build
 ```
 wedding-organizer/
 ├── app.py              # All Flask routes (~5,100 lines)
+├── password_reset.py   # Password reset links (email and command line)
 ├── module_edit.py      # Edit pages shared by the simple add/delete sections
 ├── models.py           # SQLAlchemy ORM models (~1,200 lines)
 ├── security.py         # CSRF, security headers, rate limiting
