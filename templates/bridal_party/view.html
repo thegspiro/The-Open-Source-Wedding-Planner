@@ -9,43 +9,29 @@
     </div>
 </div>
 
-{% set people = wedding.people|sort(attribute='display_order') %}
-{% for person in people %}
-    {% set members = wedding.bridal_party|selectattr('side', 'equalto', person.side_label)|list %}
-    {% if members %}
-    <div class="party-section">
-        <h2>{{ person.side_label or (person.name + "'s Side") }}</h2>
-        <div class="party-grid">
-            {% for member in members|sort(attribute='processional_order') %}
-            <div class="party-card">
-                <h3>{{ member.name }}</h3>
-                {% if member.role %}<span class="role-badge">{{ member.role }}</span>{% endif %}
-                <div class="member-details">
-                    {% if member.email %}<p><strong>Email:</strong> {{ member.email }}</p>{% endif %}
-                    {% if member.phone %}<p><strong>Phone:</strong> {{ member.phone }}</p>{% endif %}
-                    {% if member.processional_order %}<p><strong>Order:</strong> {{ member.processional_order }}</p>{% endif %}
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-{% endfor %}
-
-{% set both_side = wedding.bridal_party|selectattr('side', 'equalto', 'Both')|list %}
-{% if both_side %}
+{% for heading, members in party_groups %}
 <div class="party-section">
-    <h2>Both Sides / Shared</h2>
+    <h2>{{ heading }}</h2>
     <div class="party-grid">
-        {% for member in both_side %}
+        {% for member in members %}
         <div class="party-card">
             <h3>{{ member.name }}</h3>
             {% if member.role %}<span class="role-badge">{{ member.role }}</span>{% endif %}
+            <div class="member-details">
+                {% if member.email %}<p><strong>Email:</strong> {{ member.email }}</p>{% endif %}
+                {% if member.phone %}<p><strong>Phone:</strong> {{ member.phone }}</p>{% endif %}
+                {% if member.processional_order %}<p><strong>Order:</strong> {{ member.processional_order }}</p>{% endif %}
+            </div>
         </div>
         {% endfor %}
     </div>
 </div>
-{% endif %}
+{% else %}
+<div class="empty-state">
+    <h2>No Wedding Party Members Yet</h2>
+    <p>Add the people standing beside you, and they will be listed here by side.</p>
+</div>
+{% endfor %}
 
 <style>
 .party-section { margin-bottom: 3rem; }

@@ -11,7 +11,7 @@
 {% if checklist %}
 <div class="dashboard-grid">
     {% for name, description in checklist %}
-    {% set item_key = name|lower|replace(' ', '_') %}
+    {% set item_key = item_types.get(name) %}
     <div class="dashboard-card checklist-card {% if item_key in existing %}checklist-done{% endif %}">
         <div class="checklist-header">
             <h3>{{ name }}</h3>

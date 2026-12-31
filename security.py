@@ -186,8 +186,11 @@ def init_security_headers(app):
 
     @app.after_request
     def set_security_headers(response):
-        # Prevent clickjacking
-        response.headers['X-Frame-Options'] = 'DENY'
+        # Prevent clickjacking. Only the public pages a couple chose to embed on
+        # their own website may be framed; they show no signed-in content.
+        allow_framing = g.get('allow_framing', False)
+        if not allow_framing:
+            response.headers['X-Frame-Options'] = 'DENY'
 
         # Prevent MIME type sniffing
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -200,13 +203,14 @@ def init_security_headers(app):
 
         # Content Security Policy - restrict resource loading
         img_src = "img-src 'self' data: https:; " if g.get('allow_external_images') else "img-src 'self' data:; "
+        frame_ancestors = 'frame-ancestors *;' if allow_framing else "frame-ancestors 'none';"
         csp = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "
-            + img_src +
-            "frame-ancestors 'none';"
+            + img_src
+            + frame_ancestors
         )
         response.headers['Content-Security-Policy'] = csp
 

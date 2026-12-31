@@ -333,14 +333,14 @@
 
 <!-- Tab: Templates -->
 <div class="tab-panel" id="templates-tab" role="tabpanel" aria-labelledby="budget-templates-tab" hidden data-print-title="Budget Templates">
-    <p class="form-help" style="margin-bottom: 1.25rem;">Apply a pre-built budget template to auto-create expense categories. This will add items that don't already exist.</p>
+    <p class="form-help" style="margin-bottom: 1.25rem;">A template sets your total budget and adds a spending limit for each category that doesn't have one yet. Your expenses and existing limits stay as they are.</p>
     <div class="info-cards-grid">
         <div class="info-card">
             <div class="info-card-header">
                 <span class="card-icon-sm">💒</span>
                 <h3 style="margin: 0; border: none; padding: 0;">Small Wedding</h3>
             </div>
-            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~50 guests. Intimate celebration with essential vendors.</p>
+            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~50 guests. Intimate celebration with essential vendors. Sets the total to ${{ "{:,.0f}".format(budget_templates.small.total) }}.</p>
             <form method="POST" action="{{ url_for('budget_apply_template', wedding_id=wedding.id) }}">
                 <input type="hidden" name="template_name" value="small" id="template-name">
                 <button type="submit" class="btn-secondary btn-small">Apply Template</button>
@@ -351,7 +351,7 @@
                 <span class="card-icon-sm">🎉</span>
                 <h3 style="margin: 0; border: none; padding: 0;">Medium Wedding</h3>
             </div>
-            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~100 guests. Traditional celebration with full vendor lineup.</p>
+            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~100 guests. Traditional celebration with full vendor lineup. Sets the total to ${{ "{:,.0f}".format(budget_templates.medium.total) }}.</p>
             <form method="POST" action="{{ url_for('budget_apply_template', wedding_id=wedding.id) }}">
                 <input type="hidden" name="template_name" value="medium" id="template-name-2">
                 <button type="submit" class="btn-secondary btn-small">Apply Template</button>
@@ -362,7 +362,7 @@
                 <span class="card-icon-sm">👑</span>
                 <h3 style="margin: 0; border: none; padding: 0;">Large Wedding</h3>
             </div>
-            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~200 guests. Grand celebration with premium services.</p>
+            <p style="color: var(--color-text-light); font-size: 0.88rem; margin-bottom: 0.75rem;">~200 guests. Grand celebration with premium services. Sets the total to ${{ "{:,.0f}".format(budget_templates.large.total) }}.</p>
             <form method="POST" action="{{ url_for('budget_apply_template', wedding_id=wedding.id) }}">
                 <input type="hidden" name="template_name" value="large" id="template-name-3">
                 <button type="submit" class="btn-secondary btn-small">Apply Template</button>

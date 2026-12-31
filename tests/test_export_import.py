@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 
 from models import (db, Wedding, WeddingAccess, Guest, Task, TipItem,
                     GuestGroup, Vendor, VendorNote, SpeechToast, InspirationIdea,
-                    PhotoShot)
+                    PhotoShot, Person, Ceremony, Reception, SeatingTable)
 
 
 EXPORT = "/wedding/{wid}/export/full"
@@ -513,39 +513,111 @@ class TestImportCannotBeAimedElsewhere:
         )
 
 
-class TestKnownAsymmetry:
-    """The export writes sections the import does not read.
+class TestImportRestoresEverySection:
+    """A couple who exports, reinstalls and imports gets the whole plan back.
 
-    This is a real gap, not a nitpick: a couple who exports, reinstalls and
-    imports gets their guests and vendors back but silently loses their
-    ceremony, reception, budget and honeymoon. It is pinned here so the
-    asymmetry is visible, and so whoever closes it has a test to update.
+    The import used to read guests, vendors and simple lists only, and dropped
+    people, ceremony, reception, budget, honeymoon and more without a word.
     """
 
-    NOT_IMPORTED = ["ceremony", "reception", "budget", "honeymoon", "branding",
-                    "rehearsal_dinner", "marriage_license", "people",
-                    "inventory_items", "inventory_bins", "vendor_quotes"]
+    @staticmethod
+    def _plan(client, wedding_id):
+        data = json.loads(client.get(EXPORT.format(wid=wedding_id)).get_data(as_text=True))
+        for key in ("wedding", "exported_at"):
+            data.pop(key)
 
-    def test_the_export_writes_these_sections(self, populated_client):
-        client, populated = populated_client
-        data = json.loads(
-            client.get(EXPORT.format(wid=populated["wedding_id"])).get_data(as_text=True)
-        )
-        for section in self.NOT_IMPORTED:
-            assert section in data, f"the export no longer writes {section}"
+        # Ids and access tokens are new in every copy; what they mean is not.
+        def strip(value):
+            if isinstance(value, dict):
+                return {k: strip(v) for k, v in value.items()
+                        if k != "id" and not k.endswith(("_id", "_token"))}
+            return [strip(v) for v in value] if isinstance(value, list) else value
+        return strip(data)
 
-    def test_but_the_import_drops_them(self, app, populated_client, empty_target):
+    def test_a_second_export_matches_the_first(self, app, populated_client, empty_target):
         client, populated = populated_client
         payload = client.get(EXPORT.format(wid=populated["wedding_id"])).get_data()
-        upload(client, empty_target, payload)
+        body = upload(client, empty_target, payload).get_data(as_text=True)
+        assert "could not be imported" not in body
+        assert self._plan(client, empty_target) == self._plan(client, populated["wedding_id"])
 
+    def test_links_follow_the_new_rows(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        upload(client, empty_target, {
+            "export_version": "1.0",
+            "people": [{"id": 90, "name": "Ann"}],
+            "reception": {"seating_tables": [{"id": 70, "table_number": "4", "capacity": 8}]},
+            "guests": [{"name": "Seated", "table_id": 70, "person_id": 90},
+                       {"name": "Stray", "table_id": 999}],
+            "inventory_bins": [{"id": 50, "label": "Box A"}],
+            "inventory_items": [{"name": "Candles", "bin_id": 50}],
+            "tasks": [{"id": 1, "title": "Second", "due_date": "2027-01-01", "depends_on_id": 2},
+                      {"id": 2, "title": "First", "due_date": "2027-01-01"}],
+        })
         with app.app_context():
-            target = Wedding.query.get(empty_target)
-            assert target.ceremony is None
-            assert target.reception is None
-            assert target.budget is None
-            assert target.honeymoon is None
-            assert len(target.people) == 0
+            wedding = db.session.get(Wedding, empty_target)
+            guests = {g.name: g for g in wedding.guests}
+            assert guests["Seated"].table_id == wedding.reception.seating_tables[0].id
+            assert guests["Seated"].person_id == wedding.people[0].id
+            assert guests["Stray"].table_id is None
+            assert wedding.inventory_items[0].bin_id == wedding.inventory_bins[0].id
+            tasks = {t.title: t for t in wedding.tasks}
+            assert tasks["Second"].depends_on_id == tasks["First"].id
+
+    def test_what_is_already_there_is_kept(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        with app.app_context():
+            wedding = db.session.get(Wedding, empty_target)
+            wedding.phone = "555-0100"
+            wedding.people.append(Person(name="Ann Lee", email="ann@example.com"))
+            wedding.ceremony = Ceremony(venue_name="Town Hall")
+            wedding.reception = Reception()
+            db.session.flush()
+            db.session.add(SeatingTable(reception_id=wedding.reception.id, table_number="1", capacity=8))
+            db.session.commit()
+        upload(client, empty_target, {
+            "export_version": "1.0",
+            "wedding": {"couple_names": "Someone Else", "phone": "555-9999",
+                        "share_token": "stolen", "rsvp_message": "Join us"},
+            "people": [{"id": 1, "name": "ann  lee", "email": "other@example.com", "phone": "555-0101"}],
+            "ceremony": {"venue_name": "Church", "officiant_name": "Rev. Kim"},
+            "reception": {"seating_tables": [{"id": 1, "table_number": "1", "capacity": 8}]},
+        })
+        with app.app_context():
+            wedding = db.session.get(Wedding, empty_target)
+            assert (wedding.couple_names, wedding.phone) == ("Empty Target", "555-0100")
+            assert wedding.rsvp_message == "Join us"
+            assert wedding.share_token != "stolen"
+            assert [(p.name, p.email, p.phone) for p in wedding.people] == [
+                ("Ann Lee", "ann@example.com", "555-0101")]
+            assert (wedding.ceremony.venue_name, wedding.ceremony.officiant_name) == ("Town Hall", "Rev. Kim")
+            assert sorted(t.table_number for t in wedding.reception.seating_tables) == ["1", "2"]
+
+    def test_long_notes_are_not_cut(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        notes = "x" * 3000
+        upload(client, empty_target, {"export_version": "1.0",
+                                      "tasks": [{"title": "T", "due_date": "2027-01-01", "description": notes}]})
+        with app.app_context():
+            assert Task.query.filter_by(wedding_id=empty_target).one().description == notes
+
+    def test_script_links_and_huge_numbers_are_dropped(self, app, populated_client, empty_target):
+        client, _ = populated_client
+        response = upload(client, empty_target, {
+            "export_version": "1.0",
+            "vendors": [{"category": "florist", "business_name": "Petal", "website": " JavaScript:alert(1)"}],
+            "registry_items": [{"item_name": "Pan", "quantity_requested": 10 ** 30}],
+        })
+        assert "Successfully imported" in response.get_data(as_text=True)
+        with app.app_context():
+            assert not Vendor.query.filter_by(wedding_id=empty_target).one().website
+
+    @pytest.mark.parametrize("section", ["ceremony", "budget", "branding"])
+    def test_a_section_of_the_wrong_shape_is_named(self, app, populated_client, empty_target, section):
+        client, _ = populated_client
+        response = upload(client, empty_target, {"export_version": "1.0", section: [1, 2]})
+        assert response.status_code == 200
+        assert f"skipped: {section}." in response.get_data(as_text=True)
 
 
 class TestInspirationExportImport:

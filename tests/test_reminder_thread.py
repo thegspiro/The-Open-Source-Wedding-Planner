@@ -34,6 +34,8 @@ def one_iteration(monkeypatch):
         raise LoopEnded()
 
     monkeypatch.setattr(app_module.time_module, "sleep", fake_sleep)
+    # The loop leaves tasks alone while email is off; no real mail is sent.
+    monkeypatch.setattr(app_module, "email_is_configured", lambda: True)
     return calls
 
 
@@ -120,6 +122,48 @@ def test_due_tasks_are_emailed_and_marked(app, database, one_iteration,
         assert Task.query.get(due_id).reminder_sent is True, (
             "the task was not marked, so it will be emailed again every hour"
         )
+
+
+def _due_task(app):
+    from datetime import datetime, timedelta
+    from models import db, Wedding, Task
+
+    with app.app_context():
+        wedding = Wedding(couple_names="Retry Couple",
+                          wedding_date=datetime.utcnow() + timedelta(days=60),
+                          email="couple@example.com")
+        db.session.add(wedding)
+        db.session.flush()
+        task = Task(wedding_id=wedding.id, title="Pay florist",
+                    due_date=datetime.utcnow() + timedelta(days=1))
+        db.session.add(task)
+        db.session.commit()
+        return task.id
+
+
+def _reminder_sent(app, task_id):
+    from models import db, Task
+    with app.app_context():
+        return db.session.get(Task, task_id).reminder_sent
+
+
+def test_a_reminder_that_was_not_sent_is_tried_again(app, database, one_iteration, monkeypatch):
+    """It used to be marked as sent whatever the mail server said."""
+    task_id = _due_task(app)
+    monkeypatch.setattr(app_module, "send_reminder_email", lambda **kwargs: False)
+    with pytest.raises(LoopEnded):
+        app_module.check_reminders()
+    assert not _reminder_sent(app, task_id)
+
+
+def test_nothing_is_marked_while_email_is_off(app, database, one_iteration, monkeypatch):
+    task_id = _due_task(app)
+    monkeypatch.setattr(app_module, "email_is_configured", lambda: False)
+    monkeypatch.setattr(app_module, "send_reminder_email",
+                        lambda **kwargs: pytest.fail("email is off"))
+    with pytest.raises(LoopEnded):
+        app_module.check_reminders()
+    assert not _reminder_sent(app, task_id)
 
 
 class TestSkipReminderThread:

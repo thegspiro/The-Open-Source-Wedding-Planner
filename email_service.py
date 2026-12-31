@@ -38,6 +38,16 @@ def _get_smtp_config():
     }
 
 
+def email_is_configured():
+    """True when there are credentials to send with."""
+    cfg = _get_smtp_config()
+    return bool(cfg['user'] and cfg['password'])
+
+
+# smtplib waits forever by default, which would tie up a web worker.
+SMTP_TIMEOUT_SECONDS = 15
+
+
 def _send_message(msg, from_email_override=None, verify_server=False):
     """Send a MIMEBase message via SMTP.
 
@@ -58,7 +68,7 @@ def _send_message(msg, from_email_override=None, verify_server=False):
     msg['From'] = clean_header(from_addr)
 
     try:
-        with smtplib.SMTP(cfg['host'], cfg['port']) as server:
+        with smtplib.SMTP(cfg['host'], cfg['port'], timeout=SMTP_TIMEOUT_SECONDS) as server:
             if verify_server:
                 server.starttls(context=ssl.create_default_context())
             else:

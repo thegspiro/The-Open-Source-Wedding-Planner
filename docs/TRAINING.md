@@ -279,6 +279,7 @@ If a guest has a tag that doesn't match any defined group, it appears under **"T
 - Reminders are sent **3 days before** the due date
 - Requires SMTP configuration (see QUICKSTART.md)
 - Only tasks with due dates trigger reminders
+- A reminder that could not be sent is tried again every hour; changing a due date sends a new one
 
 ### Filtering Tasks
 - Filter by **Status**: pending, in progress, completed

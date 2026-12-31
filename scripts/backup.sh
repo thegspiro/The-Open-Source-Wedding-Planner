@@ -12,9 +12,25 @@
 
 set -euo pipefail
 
+# Paths given on the command line are relative to where the script was called
+# from; everything else is relative to the application folder. Cron starts jobs
+# in the home folder, so the defaults must not depend on the current one.
+absolute_path() {
+    case "$1" in
+        /*) printf '%s\n' "$1" ;;
+        *)  printf '%s/%s\n' "$PWD" "$1" ;;
+    esac
+}
+APP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
 # Configuration
-DB_PATH="./instance/wedding_organizer.db"
-BACKUP_DIR="${1:-./backups}"
+DB_PATH="$APP_DIR/instance/wedding_organizer.db"
+DEFAULT_BACKUP_DIR="$APP_DIR/backups"
+if [[ -n "${1:-}" && "${1:-}" != "--restore" ]]; then
+    BACKUP_DIR=$(absolute_path "$1")
+else
+    BACKUP_DIR="$DEFAULT_BACKUP_DIR"
+fi
 MAX_BACKUPS=30  # Keep last 30 backups
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/wedding_organizer_${TIMESTAMP}.db"
@@ -29,13 +45,41 @@ info()  { echo -e "${GREEN}[INFO]${NC} $1"; }
 warn()  { echo -e "${YELLOW}[WARN]${NC} $1"; }
 error() { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
+# Print files, newest first. $1 is "backups" or "safety" (the copies made just
+# before a restore), $2 the folder. Prints nothing when there are none.
+list_newest_first() {
+    local file kind
+    for file in "$2"/wedding_organizer_*.db; do
+        [[ -f "$file" ]] || continue
+        kind=backups
+        case "${file##*/}" in *_pre_restore_*) kind=safety ;; esac
+        if [[ "$kind" == "$1" ]]; then printf '%s\n' "${file##*/}"; fi
+    done | sort -r | while IFS= read -r file; do printf '%s/%s\n' "$2" "$file"; done
+}
+
+# Keep the newest $MAX_BACKUPS files of one kind, and never delete $3 (optional).
+rotate() {
+    local removed=0 file
+    while IFS= read -r file; do
+        if [[ -n "${3:-}" && "$file" -ef "$3" ]]; then continue; fi
+        rm -f -- "$file"
+        removed=$((removed + 1))
+    done < <(list_newest_first "$1" "$2" | tail -n "+$((MAX_BACKUPS + 1))")
+    if [[ "$removed" -gt 0 ]]; then
+        info "Cleaned up $removed old backup(s), keeping last $MAX_BACKUPS"
+    fi
+}
+
 # Restore mode
 if [[ "${1:-}" == "--restore" ]]; then
     RESTORE_FILE="${2:-latest}"
 
     if [[ "$RESTORE_FILE" == "latest" ]]; then
-        RESTORE_FILE=$(ls -t ./backups/wedding_organizer_*.db 2>/dev/null | head -1)
-        [[ -z "$RESTORE_FILE" ]] && error "No backups found in ./backups/"
+        # Safety copies hold the data a restore replaced, so "latest" skips them.
+        RESTORE_FILE=$(list_newest_first backups "$BACKUP_DIR" | sed -n 1p)
+        [[ -z "$RESTORE_FILE" ]] && error "No backups found in $BACKUP_DIR/"
+    else
+        RESTORE_FILE=$(absolute_path "$RESTORE_FILE")
     fi
 
     [[ ! -f "$RESTORE_FILE" ]] && error "Backup file not found: $RESTORE_FILE"
@@ -44,14 +88,16 @@ if [[ "${1:-}" == "--restore" ]]; then
 
     # Safety backup of current database before restore
     if [[ -f "$DB_PATH" ]]; then
-        SAFETY="./backups/wedding_organizer_pre_restore_${TIMESTAMP}.db"
-        mkdir -p ./backups
+        SAFETY="$BACKUP_DIR/wedding_organizer_pre_restore_${TIMESTAMP}.db"
+        mkdir -p "$BACKUP_DIR"
         cp "$DB_PATH" "$SAFETY"
         info "Current database backed up to: $SAFETY"
     fi
 
     cp "$RESTORE_FILE" "$DB_PATH"
     info "Database restored successfully!"
+    # Only now: the copy being restored may itself be the oldest safety copy.
+    rotate safety "$BACKUP_DIR" "$RESTORE_FILE"
     info "Restart the container: docker-compose restart"
     exit 0
 fi
@@ -77,11 +123,6 @@ else
 fi
 
 # Cleanup old backups
-BACKUP_COUNT=$(ls -1 "$BACKUP_DIR"/wedding_organizer_*.db 2>/dev/null | wc -l)
-if [[ "$BACKUP_COUNT" -gt "$MAX_BACKUPS" ]]; then
-    REMOVE_COUNT=$((BACKUP_COUNT - MAX_BACKUPS))
-    ls -1t "$BACKUP_DIR"/wedding_organizer_*.db | tail -n "$REMOVE_COUNT" | xargs rm -f
-    info "Cleaned up $REMOVE_COUNT old backup(s), keeping last $MAX_BACKUPS"
-fi
+rotate backups "$BACKUP_DIR"
 
 info "Backup complete!"
