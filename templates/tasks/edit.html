@@ -51,4 +51,7 @@
         </div>
     </form>
 </div>
+
+{% set comment_type, comment_id = 'task', task.id %}
+{% include "comments/_section.html" %}
 {% endblock %}

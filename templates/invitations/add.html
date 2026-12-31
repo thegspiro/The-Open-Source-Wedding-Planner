@@ -22,8 +22,13 @@
                 <option value="menu_card"{% if values['item_type'] == 'menu_card' %} selected{% endif %}>Menu Card</option>
                 <option value="thank_you"{% if values['item_type'] == 'thank_you' %} selected{% endif %}>Thank You</option>
                 <option value="place_card"{% if values['item_type'] == 'place_card' %} selected{% endif %}>Place Card</option>
+                <option value="reception_card"{% if values['item_type'] == 'reception_card' %} selected{% endif %}>Reception Card</option>
+                <option value="table_number"{% if values['item_type'] == 'table_number' %} selected{% endif %}>Table Number</option>
+                <option value="sign"{% if values['item_type'] == 'sign' %} selected{% endif %}>Sign</option>
+                <option value="favor_tag"{% if values['item_type'] == 'favor_tag' %} selected{% endif %}>Favor Tag</option>
+                <option value="rehearsal_invitation"{% if values['item_type'] == 'rehearsal_invitation' %} selected{% endif %}>Rehearsal Dinner Invitation</option>
                 <option value="other"{% if values['item_type'] == 'other' %} selected{% endif %}>Other</option>
-                {{ kept_option(item, values['item_type'], ['', 'save_the_date', 'invitation', 'rsvp_card', 'program', 'menu_card', 'thank_you', 'place_card', 'other']) }}
+                {{ kept_option(item, values['item_type'], ['', 'save_the_date', 'invitation', 'rsvp_card', 'program', 'menu_card', 'thank_you', 'place_card', 'reception_card', 'table_number', 'sign', 'favor_tag', 'rehearsal_invitation', 'other']) }}
             </select>
         </div>
         <div class="form-group">

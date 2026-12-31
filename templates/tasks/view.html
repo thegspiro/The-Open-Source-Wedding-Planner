@@ -11,6 +11,11 @@
         <form method="POST" action="{{ url_for('generate_post_wedding_tasks', wedding_id=wedding.id) }}" style="display:inline;">
             <button type="submit" class="btn-secondary btn-small" onclick="return confirm('Generate post-wedding tasks?')">Post-Wedding Tasks</button>
         </form>
+        {% if (pending_tasks + completed_tasks)|selectattr('is_milestone')|list %}
+        <form method="POST" action="{{ url_for('clear_milestones', wedding_id=wedding.id) }}" style="display:inline;">
+            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete every milestone task, including completed ones? Your other tasks stay.')">Clear Milestones</button>
+        </form>
+        {% endif %}
         <a href="{{ url_for('export_tasks_csv', wedding_id=wedding.id) }}" class="btn-secondary btn-small">Export CSV</a>
         <a href="{{ url_for('download_sample_csv', template_name='tasks') }}" class="btn-secondary btn-small">Download Template</a>
         <form method="POST" action="{{ url_for('import_tasks_csv', wedding_id=wedding.id) }}" enctype="multipart/form-data" style="display:inline;">

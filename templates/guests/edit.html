@@ -37,6 +37,9 @@
                     <option value="friend" {% if guest.guest_type == 'friend' %}selected{% endif %}>friend</option>
                     <option value="colleague" {% if guest.guest_type == 'colleague' %}selected{% endif %}>colleague</option>
                     <option value="other" {% if guest.guest_type == 'other' %}selected{% endif %}>other</option>
+                    {% if guest.guest_type and guest.guest_type not in ['family', 'friend', 'colleague', 'other'] %}
+                    <option value="{{ guest.guest_type }}" selected>{{ guest.guest_type }}</option>
+                    {% endif %}
                 </select>
             </div>
 
@@ -52,6 +55,11 @@
                         {% endif %}
                     {% endfor %}
                     <option value="Both" {% if guest.side == 'Both' %}selected{% endif %}>Both / Shared</option>
+                    {% set sides = namespace(known=['Both']) %}
+                    {% for person in wedding.people %}{% set sides.known = sides.known + [person.side_label or person.name ~ "'s side"] %}{% endfor %}
+                    {% if guest.side and guest.side not in sides.known %}
+                    <option value="{{ guest.side }}" selected>{{ guest.side }}</option>
+                    {% endif %}
                 </select>
             </div>
 
@@ -192,4 +200,7 @@
     </div>
     {% endif %}
 </div>
+
+{% set comment_type, comment_id = 'guest', guest.id %}
+{% include "comments/_section.html" %}
 {% endblock %}

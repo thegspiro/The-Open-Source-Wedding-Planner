@@ -185,4 +185,7 @@
         </div>
     </form>
 </div>
+
+{% set comment_type, comment_id = 'vendor', vendor.id %}
+{% include "comments/_section.html" %}
 {% endblock %}

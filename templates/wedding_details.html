@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Wedding Details - {{ wedding.couple_names }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Wedding Details</h1>
+</div>
+
+<div class="form-container">
+    <form method="POST" action="{{ url_for('wedding_details', wedding_id=wedding.id) }}">
+        <div class="form-group">
+            <label for="couple_names">Names *</label>
+            <input type="text" id="couple_names" name="couple_names" value="{{ form.couple_names }}" maxlength="200" required>
+            <p class="form-help">Shown on every page, on printouts and to your guests. Edit each person on the <a href="{{ url_for('people_view', wedding_id=wedding.id) }}">People page</a>.</p>
+        </div>
+        <div class="form-group">
+            <label for="wedding_date">Wedding Date *</label>
+            <input type="date" id="wedding_date" name="wedding_date" value="{{ form.wedding_date }}" required>
+            <p class="form-help">Task due dates, and any ceremony or reception date you set, stay as they are when you change this.</p>
+        </div>
+        <div class="form-group">
+            <label for="email">Email *</label>
+            <input type="email" id="email" name="email" value="{{ form.email }}" maxlength="120" required>
+            <p class="form-help">Task reminders go to this address. It does not change how you sign in.</p>
+        </div>
+        <div class="form-group">
+            <label for="phone">Phone</label>
+            <input type="tel" id="phone" name="phone" value="{{ form.phone }}" maxlength="50">
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary">Save Changes</button>
+            <a href="{{ url_for('wedding_dashboard', wedding_id=wedding.id) }}" class="btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+
+{% if g.wedding_role == 'owner' %}
+<div class="form-container" style="margin-top: 2rem;">
+    <h2>Delete This Wedding</h2>
+    <p>This erases the guest list, budget, vendors, tasks and everything else in this wedding for everyone who shares it. It cannot be undone.</p>
+    <p class="form-help" style="margin-bottom: 1rem;"><a href="{{ url_for('export_wedding_json', wedding_id=wedding.id) }}">Download a copy</a> first if you might want anything back.</p>
+    <form method="POST" action="{{ url_for('delete_wedding', wedding_id=wedding.id) }}">
+        <div class="form-group">
+            <label for="confirm_name">Type <strong>{{ wedding.couple_names }}</strong> to confirm</label>
+            <input type="text" id="confirm_name" name="confirm_name" autocomplete="off" required>
+        </div>
+        <button type="submit" class="btn-danger">Delete Wedding</button>
+    </form>
+</div>
+{% endif %}
+{% endblock %}

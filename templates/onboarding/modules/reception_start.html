@@ -14,7 +14,7 @@
         {% for key, tmpl in templates.items() %}
         <form method="POST" style="display: contents;">
             <input type="hidden" name="template_key" value="{{ key }}" id="template-key-{{ key }}">
-            <button type="submit" style="all: unset; cursor: pointer; display: block; width: 100%;">
+            <button type="submit" style="all: unset; cursor: pointer; display: block; width: 100%;"{% if wedding.reception and wedding.reception.timeline_items %} onclick="return confirm('Choosing a style replaces your current reception timeline. Continue?')"{% endif %}>
                 <div class="module-section" style="transition: all 0.2s; border: 2px solid transparent; ">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem;">
                         <div style="flex: 1;">

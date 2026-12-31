@@ -51,6 +51,7 @@ import math
 from functools import wraps
 from urllib.parse import quote, urlparse
 
+from sqlalchemy import event as sa_event
 from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger(__name__)
@@ -1712,6 +1713,11 @@ def wedding_dashboard(wedding_id):
 @login_required
 def delete_wedding(wedding_id):
     wedding = get_wedding_or_403(wedding_id)
+    # The form asks for the couple's names, so a stray tap can't erase everything.
+    typed = request.form.get('confirm_name')
+    if typed is not None and ' '.join(typed.split()).casefold() != ' '.join(wedding.couple_names.split()).casefold():
+        flash('The names you typed did not match, so nothing was deleted.', 'error')
+        return redirect(url_for('wedding_details', wedding_id=wedding_id))
     db.session.delete(wedding)
     db.session.commit()
     flash('Wedding deleted successfully!', 'success')
@@ -1748,6 +1754,64 @@ def traditional_elements():
 # ============================================
 # PEOPLE ROUTES
 # ============================================
+
+@app.route('/wedding/<int:wedding_id>/details', methods=['GET', 'POST'])
+@login_required
+def wedding_details(wedding_id):
+    """Edit the wedding's own name, date and contact details."""
+    wedding = get_wedding_or_403(wedding_id)
+    if request.method == 'POST':
+        couple_names = sanitize_string(request.form.get('couple_names'), max_length=200)
+        wedding_date = safe_strptime(request.form.get('wedding_date'), '%Y-%m-%d')
+        email = sanitize_string(request.form.get('email'), max_length=120)
+        phone = sanitize_string(request.form.get('phone'), max_length=50)
+        errors = []
+        if not couple_names:
+            errors.append('Please enter the names to show for this wedding.')
+        if not wedding_date:
+            errors.append('Please enter a valid wedding date.')
+        if not validate_email(email):
+            errors.append('Please enter a valid email address.')
+        if phone and not validate_phone(phone):
+            errors.append('Please enter a valid phone number.')
+        if errors:
+            for error in errors:
+                flash(error, 'error')
+            return render_template('wedding_details.html', wedding=wedding, form=request.form)
+        wedding.couple_names = couple_names
+        if wedding_date.date() != wedding.wedding_date.date():
+            wedding.wedding_date = wedding_date
+        wedding.email = email
+        wedding.phone = phone or None
+        log_activity(wedding_id, 'updated', 'wedding', couple_names)
+        db.session.commit()
+        flash('Wedding details saved.', 'success')
+        return redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
+    form = {
+        'couple_names': wedding.couple_names,
+        'wedding_date': wedding.wedding_date.strftime('%Y-%m-%d'),
+        'email': wedding.email,
+        'phone': wedding.phone or '',
+    }
+    return render_template('wedding_details.html', wedding=wedding, form=form)
+
+
+@app.route('/wedding/<int:wedding_id>/people/add', methods=['POST'])
+@login_required
+def person_add(wedding_id):
+    """Add a person getting married, then open their page for the details."""
+    wedding = get_wedding_or_403(wedding_id)
+    name = sanitize_string(request.form.get('name'), max_length=200)
+    if not name:
+        flash('Please enter a name.', 'error')
+        return redirect(url_for('people_view', wedding_id=wedding_id))
+    last = max((p.display_order or 0 for p in wedding.people), default=0)
+    person = Person(wedding_id=wedding_id, name=name, display_order=last + 1)
+    db.session.add(person)
+    db.session.commit()
+    flash(f'{name} added. Fill in as much as you like below.', 'success')
+    return redirect(url_for('person_edit', wedding_id=wedding_id, person_id=person.id))
+
 
 @app.route('/wedding/<int:wedding_id>/people')
 @login_required
@@ -1867,9 +1931,12 @@ def ceremony_edit(wedding_id):
 @login_required
 def ceremony_timeline_add(wedding_id):
     ceremony = ensure_section(get_wedding_or_403(wedding_id), 'ceremony', Ceremony)
+    if not request.form.get('item_name', '').strip():
+        flash('Please enter a name for the timeline item.', 'error')
+        return redirect(url_for('ceremony_view', wedding_id=wedding_id))
     item = CeremonyTimelineItem(
         ceremony_id=ceremony.id,
-        order=request.form.get('order', type=int),
+        order=request.form.get('order', type=int) or len(ceremony.timeline_items) + 1,
         item_name=request.form.get('item_name'),
         duration_seconds=request.form.get('duration_seconds', type=int),
         description=request.form.get('description'),
@@ -1973,6 +2040,7 @@ def ceremony_idea_remove(wedding_id, element_id):
         doomed = Task.query.filter_by(wedding_id=wedding_id, assigned_to=f'[{element.name}]')
         _clear_links_to_tasks(doomed)
         _detach_ideas_from_tasks(doomed)
+        _delete_comments_on_tasks(doomed)
         doomed.delete()
 
     db.session.commit()
@@ -1998,6 +2066,13 @@ def onboarding_ceremony_ideas(wedding_id):
 # RECEPTION ROUTES
 # ============================================
 
+# Value -> label. Guests choose their meal from the 'entree' items when they RSVP.
+MENU_COURSES = {
+    'appetizer': 'Appetizer', 'salad': 'Salad', 'entree': 'Entree', 'side': 'Side',
+    'dessert': 'Dessert', 'drink': 'Drink', 'late_night': 'Late-night snack',
+}
+
+
 @app.route('/wedding/<int:wedding_id>/reception')
 @login_required
 def reception_view(wedding_id):
@@ -2008,6 +2083,7 @@ def reception_view(wedding_id):
     tables = reception.seating_tables if reception else []
     return render_template('reception/view.html', wedding=wedding, reception=reception,
                          timeline_items=timeline_items, menu_items=menu_items, tables=tables,
+                         menu_courses=MENU_COURSES,
                          **_inspiration_context(wedding, 'reception_view'))
 
 @app.route('/wedding/<int:wedding_id>/reception/edit', methods=['GET', 'POST'])
@@ -2942,15 +3018,17 @@ def branding_edit(wedding_id):
 @login_required
 def reception_timeline_add(wedding_id):
     reception = ensure_section(get_wedding_or_403(wedding_id), 'reception', Reception)
+    if not request.form.get('item_name', '').strip():
+        flash('Please enter a name for the timeline item.', 'error')
+        return redirect(url_for('reception_view', wedding_id=wedding_id))
     item = ReceptionTimelineItem(
         reception_id=reception.id,
-        order=request.form.get('order', type=int) or 0,
+        order=request.form.get('order', type=int) or len(reception.timeline_items) + 1,
         item_name=request.form.get('item_name'),
         duration_seconds=request.form.get('duration_seconds', type=int),
         description=request.form.get('description')
     )
-    if request.form.get('scheduled_time'):
-        item.scheduled_time = datetime.strptime(request.form.get('scheduled_time'), '%H:%M').time()
+    item.scheduled_time = form_time('scheduled_time', None)
     db.session.add(item)
     db.session.commit()
     flash('Timeline item added!', 'success')
@@ -2969,6 +3047,9 @@ def reception_timeline_delete(wedding_id, item_id):
 @login_required
 def reception_menu_add(wedding_id):
     reception = ensure_section(get_wedding_or_403(wedding_id), 'reception', Reception)
+    if not request.form.get('name', '').strip():
+        flash('Please enter a name for the menu item.', 'error')
+        return redirect(url_for('reception_view', wedding_id=wedding_id))
     item = MenuItem(
         reception_id=reception.id,
         course=request.form.get('course'),
@@ -3023,6 +3104,9 @@ def reception_table_delete(wedding_id, table_id):
 @login_required
 def ceremony_reading_add(wedding_id):
     ceremony = ensure_section(get_wedding_or_403(wedding_id), 'ceremony', Ceremony)
+    if not request.form.get('title', '').strip():
+        flash('Please enter a title for the reading.', 'error')
+        return redirect(url_for('ceremony_view', wedding_id=wedding_id))
     reading = CeremonyReading(
         ceremony_id=ceremony.id,
         title=request.form.get('title'),
@@ -4052,6 +4136,7 @@ def clear_milestones(wedding_id):
     doomed = Task.query.filter_by(wedding_id=wedding_id, is_milestone=True)
     _clear_links_to_tasks(doomed)
     _detach_ideas_from_tasks(doomed)
+    _delete_comments_on_tasks(doomed)
     doomed.delete()
     db.session.commit()
     flash('All milestones cleared.', 'success')
@@ -7850,16 +7935,59 @@ def activity_log_view(wedding_id):
 # COMMENTS ON ITEMS
 # ============================================
 
+# What a comment can be attached to.
+COMMENT_ENTITIES = {'vendor': Vendor, 'task': Task, 'expense': BudgetExpense, 'guest': Guest}
+
+
+@app.template_global()
+def comments_for(wedding, entity_type, entity_id):
+    """Comments on one item of this wedding, oldest first."""
+    return Comment.query.filter_by(
+        wedding_id=wedding.id, entity_type=entity_type, entity_id=entity_id
+    ).order_by(Comment.created_at, Comment.id).all()
+
+
+@sa_event.listens_for(db.session, 'before_flush')
+def _delete_comments_with_their_item(session, _flush_context, _instances):
+    """Comments name their item by type and id, so no cascade removes them.
+
+    SQLite reuses the ids of deleted rows: a leftover comment would turn up on
+    a new, unrelated item.
+    """
+    for entity_type, model in COMMENT_ENTITIES.items():
+        ids = [obj.id for obj in session.deleted if isinstance(obj, model)]
+        if ids:
+            with session.no_autoflush:
+                for comment in session.query(Comment).filter(
+                        Comment.entity_type == entity_type, Comment.entity_id.in_(ids)):
+                    session.delete(comment)
+
+
+def _delete_comments_on_tasks(task_query):
+    """The same for a bulk task delete, which skips the ORM."""
+    Comment.query.filter(
+        Comment.entity_type == 'task', Comment.entity_id.in_(task_query.with_entities(Task.id))
+    ).delete(synchronize_session=False)
+
+
 @app.route('/wedding/<int:wedding_id>/comment/add', methods=['POST'])
 @login_required
 def comment_add(wedding_id):
+    model = COMMENT_ENTITIES.get(request.form.get('entity_type'))
+    if model is None:
+        abort(400, description='Comments cannot be added to that.')
+    entity = get_entity_or_404(model, request.form.get('entity_id', type=int), wedding_id)
+    content = sanitize_string(request.form.get('content'), max_length=5000)
+    if not content:
+        flash('Please write a comment first.', 'error')
+        return safe_redirect(url_for('wedding_dashboard', wedding_id=wedding_id))
     comment = Comment(
         wedding_id=wedding_id,
         user_id=g.user.id if g.user else None,
         user_name=g.user.name if g.user else 'Unknown',
         entity_type=request.form.get('entity_type'),
-        entity_id=request.form.get('entity_id', type=int),
-        content=request.form.get('content')
+        entity_id=entity.id,
+        content=content
     )
     db.session.add(comment)
     db.session.commit()

@@ -1,0 +1,25 @@
+{# Comments on one item. Include with comment_type and comment_id set. #}
+{% set comments = comments_for(wedding, comment_type, comment_id) %}
+<div class="module-section" id="comments" style="margin-top: 2rem;">
+    <h2>Comments</h2>
+    {% for comment in comments %}
+    <div class="info-card" style="margin-bottom: 0.75rem;">
+        <p class="form-help"><strong>{{ comment.user_name or 'Unknown' }}</strong>, {{ comment.created_at.strftime('%B %d, %Y') if comment.created_at else '' }}</p>
+        <p style="white-space: pre-line;">{{ comment.content }}</p>
+        <form method="POST" action="{{ url_for('comment_delete', wedding_id=wedding.id, comment_id=comment.id) }}">
+            <button type="submit" class="btn-danger btn-small" onclick="return confirm('Delete this comment?')">Delete</button>
+        </form>
+    </div>
+    {% else %}
+    <p class="empty-message">No comments yet. Everyone who can see this wedding can read them.</p>
+    {% endfor %}
+    <form method="POST" action="{{ url_for('comment_add', wedding_id=wedding.id) }}">
+        <input type="hidden" id="comment-entity-type" name="entity_type" value="{{ comment_type }}">
+        <input type="hidden" id="comment-entity-id" name="entity_id" value="{{ comment_id }}">
+        <div class="form-group">
+            <label for="comment-content">Add a comment</label>
+            <textarea id="comment-content" name="content" rows="2" maxlength="5000" required></textarea>
+        </div>
+        <button type="submit" class="btn-secondary btn-small">Add Comment</button>
+    </form>
+</div>

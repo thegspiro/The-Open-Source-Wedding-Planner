@@ -96,4 +96,7 @@
         </div>
     </form>
 </div>
+
+{% set comment_type, comment_id = 'expense', expense.id %}
+{% include "comments/_section.html" %}
 {% endblock %}

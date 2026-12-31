@@ -32,6 +32,11 @@
                         {% endif %}
                     {% endfor %}
                     <option value="Both" {% if member.side == 'Both' %}selected{% endif %}>Both / Shared</option>
+                    {% set sides = namespace(known=['Both']) %}
+                    {% for person in wedding.people %}{% set sides.known = sides.known + [person.side_label or person.name ~ "'s side"] %}{% endfor %}
+                    {% if member.side and member.side not in sides.known %}
+                    <option value="{{ member.side }}" selected>{{ member.side }}</option>
+                    {% endif %}
                 </select>
             </div>
 
