@@ -26,6 +26,10 @@
   <!-- Environment variables -->
   <Config Name="Secret Key" Target="SECRET_KEY" Default="" Type="Variable" Display="always" Required="true" Mask="true" Description="Required. Signs login sessions; the app will not start without it. Paste a long random string, for example the output of: openssl rand -hex 32"/>
 
+  <!-- Accounts -->
+  <Config Name="Allow Sign-ups" Target="ALLOW_REGISTRATION" Default="true" Type="Variable" Display="always" Required="false" Description="Set to false once everyone who needs an account has one. The first account can always be created."/>
+  <Config Name="Site Address" Target="APP_URL" Default="" Type="Variable" Display="always" Required="false" Description="Address people use to open this site, for example https://wedding.example.com. Needed, with the SMTP settings, for password reset emails (optional)"/>
+
   <!-- Optional SMTP settings for email features -->
   <Config Name="SMTP Host" Target="SMTP_HOST" Default="" Type="Variable" Display="always" Required="false" Description="SMTP server hostname for email notifications (optional)"/>
   <Config Name="SMTP Port" Target="SMTP_PORT" Default="587" Type="Variable" Display="always" Required="false" Description="SMTP server port"/>

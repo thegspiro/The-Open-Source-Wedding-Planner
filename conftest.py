@@ -1,6 +1,7 @@
 """Shared pytest fixtures for the wedding planner test suite."""
 
 import secrets
+from contextlib import contextmanager
 
 import pytest
 from datetime import datetime, timedelta
@@ -10,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from werkzeug.datastructures import Headers
 
 from app import app as flask_app, seed_default_emergency_kit
+from password_reset import password_fingerprint
 from models import (
     db as _db, User, Wedding, WeddingAccess,
     Accommodation, AccessibilityItem, ActivityLog, Attire, BridalPartyMember,
@@ -50,6 +52,18 @@ class CsrfTestClient(FlaskClient):
                 headers["X-CSRF-Token"] = self.csrf_token()
             kwargs["headers"] = headers
         return super().open(*args, **kwargs)
+
+    @contextmanager
+    def session_transaction(self, *args, link_password=True, **kwargs):
+        """Tie a session that a test signs in to the user's password, as logging in does."""
+        with super().session_transaction(*args, **kwargs) as sess:
+            before = sess.get("user_id")
+            yield sess
+            if link_password and sess.get("user_id") not in (None, before):
+                with self.application.app_context():
+                    user = _db.session.get(User, sess["user_id"])
+                    if user is not None:
+                        sess["password_fingerprint"] = password_fingerprint(user)
 
     def csrf_token(self):
         """The session's CSRF token, minting one if the session has none yet."""

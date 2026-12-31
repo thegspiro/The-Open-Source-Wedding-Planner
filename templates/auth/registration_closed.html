@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Sign-ups Closed - Wedding Organizer{% endblock %}
+{% block content %}
+<div class="auth-page">
+    <div class="auth-container">
+        <h1>Sign-ups Are Closed</h1>
+        <p class="auth-subtitle">This site isn't accepting new accounts. If you should have one, ask the person who runs it.</p>
+        <p class="auth-link"><a href="{{ url_for('login') }}">Back to log in</a></p>
+    </div>
+</div>
+{% endblock %}
