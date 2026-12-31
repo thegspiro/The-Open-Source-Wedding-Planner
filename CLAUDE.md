@@ -70,6 +70,7 @@ Never put real secrets into `.env` examples or commits.
 ```text
 app.py              Flask routes and application behavior
 models.py           SQLAlchemy ORM models
+password_reset.py   Password reset links (email and command line)
 module_edit.py      Edit pages shared by the simple add/delete sections
 security.py         CSRF, security headers, rate limiting
 email_service.py    SMTP/email sending
