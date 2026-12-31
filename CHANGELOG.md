@@ -81,6 +81,7 @@ All notable changes to the Wedding Organizer are documented in this file.
 - An inventory item or timeline participant can no longer be linked to a bin or person of another wedding
 - The error page appears after a database error instead of failing itself
 - **`scripts/backup.sh`** works from any folder, so the documented cron line does; `--restore latest` no longer picks the safety copy made by the previous restore; having no backups is explained
+- **Forms**: checkboxes in forms stretched to the full width of the form, pushing their label onto the next line, on phones and desktops alike. This affected 15 pages, including guest, vendor, ceremony, license, accommodation and inspiration edit forms, the seating chart options and the inspiration board's Favorites/Decided filters. Checkboxes and radio buttons now keep their normal size and sit beside their label. The inspiration area filter's own workaround is replaced by the shared rule. No schema change.
 
 ### Upgrade notes
 - **Breaking: set a real `SECRET_KEY` before updating** if your install never changed it (for example Docker Compose with no `SECRET_KEY` in `.env`, or an Unraid template install left at `change-me-to-a-random-string`). Otherwise the new version will not start: the log says `Refusing to start`, and the nightly auto-update script, if you use it, rolls the update back. Generate a key with `openssl rand -hex 32`, set it (in `.env`, or in the Unraid container settings) and restart the app. Changing the key signs everyone out once.
