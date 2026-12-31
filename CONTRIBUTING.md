@@ -53,6 +53,7 @@ wedding-organizer/
 ├── email_service.py    # SMTP email sending
 ├── requirements.txt    # Python dependencies
 ├── Dockerfile          # Container definition
+├── docker-entrypoint.sh # Drops root before starting the app
 ├── docker-compose.yml  # Container orchestration
 ├── static/css/         # Stylesheets
 ├── templates/          # Jinja2 templates (100+ files)
