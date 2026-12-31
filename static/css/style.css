@@ -732,6 +732,18 @@ main.container { padding-top: 2rem; padding-bottom: 2rem; }
     background: var(--color-bg-card);
     transition: all var(--transition);
 }
+/* The rule above is for text fields. Checkboxes and radios keep their own
+   size and sit beside their label text instead of filling the line and
+   pushing the text below. Card pickers that hide their radio come later and
+   still win. */
+.form-group input[type="checkbox"],
+.form-group input[type="radio"] {
+    width: auto;
+    padding: 0;
+    margin: 0 0.4rem 0 0;
+    vertical-align: middle;
+    accent-color: var(--color-primary);
+}
 .form-group input:focus,
 .form-group textarea:focus,
 .form-group select:focus {
@@ -2973,8 +2985,6 @@ footer p { margin: 0; }
 }
 .idea-area-filter legend { font-weight: 600; margin-bottom: 0.25rem; width: 100%; }
 .idea-area-filter label { font-weight: normal; white-space: nowrap; }
-/* .form-group stretches inputs to 100%, which pushed these labels off a phone. */
-.idea-area-filter input[type="checkbox"] { width: auto; }
 
 /* ============================================
    Print Styles (Global)
